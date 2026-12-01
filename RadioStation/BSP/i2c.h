@@ -13,7 +13,7 @@
 #define INPUT   0
 
 
-// ½Ó24C16´¢´æÆ÷ PE2-1-7-WC   PE3-2-6-SCL   PE4-3-5-SDA
+// Â½Ã“24C16Â´Â¢Â´Ã¦Ã†Ã· PE2-1-7-WC   PE3-2-6-SCL   PE4-3-5-SDA
 #define I2C_SDA GPIO_Pin_4	
 #define I2C_SCK GPIO_Pin_3	
 #define E2P_WC  GPIO_Pin_2
@@ -32,4 +32,8 @@ uint8_t i2c_getack();
 void SET_E2P_MODE(uint8_t bit);
 
 void i2c_reset();
+#ifdef FX9A_ZEPHYR_I2C
+#include <stdbool.h>
+bool i2c_bus_ok(void);
+#endif
 #endif
