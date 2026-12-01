@@ -1,40 +1,22 @@
 # Settings persistence and CAT behavior
 
-Both `master` (Mbed) and `cmsis-ll-port` use the same persisted radio record sizes,
-offsets and mode values. Volume changes remain RAM-only until a successful
-power-button shutdown. Cutting bench-PSU power does not save pending changes.
+The Mbed master branch uses the original EEPROM record layout and the legacy
+0x5A save marker at address 1600. CRC metadata at 1152..1171 is ignored and
+left untouched. CMSIS-LL retains its previous implementation until hardware
+validation of this simplification.
 
-The settings store reads/writes all 100 memory channels, both VFO banks, current
-band selections, RIT/XIT, filter, volume, attenuator, key speed and menu. A fixed snapshot is taken with a short interrupt-mask section; I2C transfers
-run with the previous interrupt state restored. Each write is read back against
-the intended snapshot bytes. The original save marker stays at 1600.
-Calibration at 1104..1133 is independent and is never changed by a settings save.
+Settings are captured in a stable RAM snapshot and written directly to EEPROM,
+without read-back verification or CRC calculation. All 100 memory channels are
+still saved because current memory edits are RAM-only until shutdown. The
+existing I2C ACK checks, page-boundary handling and settings range validation
+remain. Calibration at 1104..1133 is not modified.
 
-A 20-byte metadata record at 1152..1171 contains two identifying signatures,
-format version 1, an in-progress/complete flag, payload CRC32 and header CRC32.
-The payload checksum covers the existing meaningful records in their defined
-order; unused EEPROM gaps are excluded. A verified in-progress record precedes
-every payload write, and the complete record follows all verified writes.
-This detects incomplete saves; there is no second copy for automatic rollback.
-
-Existing radios with no metadata load the legacy records with semantic bounds
-checks. Boot never writes defaults to EEPROM automatically. If a read fails or
-metadata/checksum is invalid, the radio uses safe RAM defaults and blocks normal
-settings saves so the stored bytes remain available for recovery. An explicit
-factory reset initializes and saves new defaults. If shutdown saving fails, the
-radio displays `ERR` in the TS area and retains power, allowing another save
-attempt. After a boot-time read/check failure, an explicit power-button save
-revalidates the stored data without applying it over the current RAM settings.
-If the EEPROM is readable and valid (or empty), saving resumes with the current
-edits. Continued I/O errors or corrupt records retain `ERR` and keep power on;
-corrupt data still requires recovery or an explicit factory reset. This does not
-add periodic saving or automatically overwrite failed records at boot.
-Verify these display and power-hold behaviors on hardware before deployment.
-
-Older firmware can read the unchanged legacy records. If older firmware saves
-settings after metadata has been created, the checksum becomes stale: use an
-explicit reset or restore a coherent EEPROM backup before returning to these
-images. There is no automatic destructive migration.
+Boot loads the legacy records if the marker is present. Failed reads use RAM
+defaults without writing EEPROM; an explicit save retries the read check.
+Shutdown still displays ERR and retains power if an actual EEPROM operation
+reports failure. There is no longer detection of silent write corruption or
+interrupted saves. Back up EEPROM before testing; older CRC-enforcing firmware
+may reject records saved by this version because its metadata is stale.
 
 CAT parsing now validates supported write lengths and values, answers malformed
 or unsupported commands with `?;`, separates VFO A/B access, clamps key speed,
@@ -51,7 +33,7 @@ not full TS-590 emulation. MR01/M4 remain the existing FX-9A extension.
 
 Run `python3 tools/test_settings_cat.py` and `python3 tools/test_transport.py`.
 These link production modules with mocked EEPROM/RF and exercise interrupted
-saves at each operation and byte, metadata corruption, legacy settings, failure
+saves at each operation and byte, ignored legacy metadata, settings range checks, failure
 propagation, parser fuzzing, all implemented queries and RF/TUNE interlocks.
 RF behavior, synthesizer settling, real CAT clients and EEPROM timing still need
 connected-radio checks. No hardware flash is part of these changes.
