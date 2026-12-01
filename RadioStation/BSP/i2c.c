@@ -70,6 +70,16 @@ static uint8_t last_tx_byte;
  * conservative standard-mode timing, bounded SCL wait and sticky errors.
  * See ../../third_party/zephyr/LICENSE.
  */
+/* The legacy Mbed/StdPeriph CMSIS header does not expose DWT_Type
+ * or the CYCCNT enable mask. Use the Cortex-M3 architectural registers
+ * locally, without importing a conflicting second CMSIS core header.
+ */
+#define FX9A_DWT_CTRL (*(volatile uint32_t *)0xE0001000u)
+#define FX9A_DWT_CYCCNT (*(volatile uint32_t *)0xE0001004u)
+#define FX9A_DEMCR (*(volatile uint32_t *)0xE000EDFCu)
+#define FX9A_DEMCR_TRCENA (1u << 24)
+#define FX9A_DWT_CYCCNTENA (1u << 0)
+
 static bool active, bus_fault, dwt_ready;
 volatile uint32_t fx9a_i2c_bus_fault_count;
 
@@ -95,11 +105,11 @@ void i2c_init(void)
   GPIO_SetBits(I2C_PORT, I2C_SDA);
   GPIO_SetBits(I2C_PORT, I2C_SCK);
 #ifdef FX9A_ZEPHYR_I2C
-  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-  uint32_t before = DWT->CYCCNT;
-  for (unsigned i = 0; i < 16; ++i) __NOP();
-  dwt_ready = DWT->CYCCNT != before;
+  FX9A_DEMCR |= FX9A_DEMCR_TRCENA;
+  FX9A_DWT_CTRL |= FX9A_DWT_CYCCNTENA;
+  uint32_t before = FX9A_DWT_CYCCNT;
+  for (unsigned i = 0; i < 16; ++i) __asm volatile ("nop");
+  dwt_ready = FX9A_DWT_CYCCNT != before;
   active = bus_fault = false;
 #endif
 }
@@ -109,8 +119,8 @@ void i2c_init(void)
 static void bb_delay(unsigned us)
 {
   if (!dwt_ready) { delay_us(us); return; }
-  uint32_t start = DWT->CYCCNT;
-  while ((uint32_t)(DWT->CYCCNT - start) < us * 72u) {}
+  uint32_t start = FX9A_DWT_CYCCNT;
+  while ((uint32_t)(FX9A_DWT_CYCCNT - start) < us * 72u) {}
 }
 static bool bb_sda(void) { return (I2C_PORT->IDR & I2C_SDA) != 0u; }
 static void bb_scl(bool high)
