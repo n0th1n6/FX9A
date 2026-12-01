@@ -49,7 +49,8 @@ def commands(args, native, build, env, root=None):
     configure = ['cmake', '-S', str(source), '-B', str(build), '-G', 'Ninja',
                  '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
                  '-DFX9A_BOARD_REVISION=' + args.board_revision,
-                 '-DFX9A_VFO_ACCEL=' + ('ON' if args.vfo_accel else 'OFF')]
+                 '-DFX9A_VFO_ACCEL=' + ('ON' if args.vfo_accel else 'OFF'),
+                 '-DFX9A_ZEPHYR_I2C=' + ('OFF' if getattr(args, 'legacy_i2c', False) else 'ON')]
     if native:
         configure += ['-DCMAKE_TOOLCHAIN_FILE=' + str(source/'cmake/arm-none-eabi-gcc.cmake'),
                       '-DFX9A_BUILD_FULL=ON']
@@ -99,6 +100,7 @@ def main(argv=None):
     parser.add_argument('--toolchain-bin', type=Path, help='directory containing arm-none-eabi tools; prepended to PATH')
     parser.add_argument('--jobs', type=positive, default=min(8, os.cpu_count() or 1))
     parser.add_argument('--board-revision', choices=('2016_03', 'ORIGINAL'), default='2016_03')
+    parser.add_argument('--legacy-i2c', action='store_true', help='use the old software I2C driver')
     parser.add_argument('--vfo-accel', action='store_true', help='enable experimental optical VFO acceleration (default: OFF)')
     parser.add_argument('--init-deps', action='store_true', help='download missing pinned CMSIS/LL dependencies or initialize the Mbed submodule')
     parser.add_argument('--flash', action='store_true', help='flash the successfully built/verified image using flash_radio.py')
