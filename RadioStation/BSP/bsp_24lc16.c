@@ -1,6 +1,6 @@
 #include "bsp_24lc16.h"
 
-// ½Ó24C16´¢´æÆ÷ PE2/1-7/WC   PE3/2-6/SCL   PE4/3-5/SDA
+// æŽ¥24C16å‚¨å­˜å™¨ PE2/1-7/WC   PE3/2-6/SCL   PE4/3-5/SDA
 
 void e2p_reset()
 {
@@ -8,6 +8,22 @@ void e2p_reset()
   i2c_reset();
   i2c_start();
   i2c_stop();
+}
+
+/* Poll the same device/block address after STOP. Busy NACK is normal.
+ * Bound the retry count even if the device is disconnected.
+ */
+static bool e2p_wait_ready(uint8_t control)
+{
+  for (unsigned attempt = 0; attempt < 80; ++attempt) {
+    delay_us(100);
+    i2c_start();
+    i2c_tx(control);
+    bool ready = i2c_getack() != NOACK;
+    i2c_stop();
+    if (ready) return true;
+  }
+  return false;
 }
 
 uint8_t e2p_write_byte(uint16_t addr, uint8_t wdata)
@@ -44,9 +60,7 @@ uint8_t e2p_write_byte(uint16_t addr, uint8_t wdata)
         }
 	  	
 	i2c_stop();
-	delay_ms(8);//Ð´Ê±ÐòµÄÓÐÐ§Í£Ö¹ÐÅºÅµ½ÄÚ²¿±à³Ì/²Á³ýÖÜÆÚ½áÊøµÄÕâÒ»¶ÎÊ±¼ä
-	
-	return true;
+	return e2p_wait_ready(ccode);
 }
 
 // len : 0~8
@@ -87,9 +101,7 @@ uint8_t e2p_write_mulbyte(uint16_t addr, uint8_t *wdata, uint8_t len)
         }
         } 	
 	i2c_stop();
-	delay_ms(8);//Ð´Ê±ÐòµÄÓÐÐ§Í£Ö¹ÐÅºÅµ½ÄÚ²¿±à³Ì/²Á³ýÖÜÆÚ½áÊøµÄÕâÒ»¶ÎÊ±¼ä
-	
-	return true;
+	return e2p_wait_ready(ccode);
 }
 
 bool e2p_write(uint16_t addr, uint8_t *data, uint16_t len)
