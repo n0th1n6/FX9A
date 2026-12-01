@@ -62,8 +62,17 @@ int main(void) {
     assert(writes == before && VOL.val == 2); /* First boot is read-only. */
     VOL.val = 37; assert(RadioState_Save()); assert(Settings_Load() == SETTINGS_LEGACY);
     VOL.val = 0; LOAD(); assert(VOL.val == 37);
-    encoder_during_save = true; VOL.val = 37; assert(RadioState_Save());
-    encoder_during_save = false; assert(Settings_Load() == SETTINGS_LEGACY && VOL.val == 37);
+    before = writes; operations = 0;
+    assert(RadioState_Save() && writes == before && operations == 0);
+    VOL.val = 38; before = writes;
+    assert(RadioState_Save() && writes == before + 1);
+    MEM[99].freq = 712345; before = writes;
+    assert(RadioState_Save() && writes == before + 1);
+    operations = 0; LOAD();
+    assert(operations < 20 && MEM[99].freq == 712345 && VOL.val == 38);
+    VOL.val = 37; encoder_during_save = true;
+    assert(RadioState_Save()); encoder_during_save = false;
+    assert(Settings_Load() == SETTINGS_LEGACY && VOL.val == 37);
     settings_irq_mask = 1; assert(RadioState_Save()); assert(settings_irq_mask == 1);
     settings_irq_mask = 0;
     /* Old CRC metadata is ignored and preserved. */
@@ -81,21 +90,22 @@ int main(void) {
     assert(!isRun && display_off && power_removed);
     LOAD(); assert(VOL.val == 51);
     memcpy(ee, baseline, sizeof ee); LOAD();
-    /* ACK failures still propagate; silent corruption is no longer detected. */
-    corrupt_write = true; assert(RadioState_Save()); corrupt_write = false;
+    /* A failed or partially written record forces a full retry. */
+    VOL.val = 51; fail_after = 0; operations = 0;
+    assert(!RadioState_Save());
+    assert(Settings_LastDiagnostic.fault == SETTINGS_FAULT_WRITE);
+    assert(Settings_LastDiagnostic.address == 992);
+    fail_after = -1; assert(RadioState_Save());
+    LOAD(); assert(VOL.val == 51);
     memcpy(ee, baseline, sizeof ee); LOAD();
-    operations = 0; assert(RadioState_Save()); int total = operations;
-    for (int i=0; i<total; ++i) {
-        memcpy(ee, baseline, sizeof ee); LOAD();
-        operations = 0; fail_after = i;
-        assert(!RadioState_Save()); fail_after = -1;
-    }
+    MENU.rxUsbOffset = 120; bytes_left = 1;
+    assert(!RadioState_Save()); bytes_left = -1;
+    assert(RadioState_Save()); LOAD(); assert(MENU.rxUsbOffset == 120);
     memcpy(ee, baseline, sizeof ee); LOAD();
-    bytes_written = 0; assert(RadioState_Save()); int full_bytes = bytes_written;
-    for (int i=0; i<full_bytes; ++i) {
-        memcpy(ee, baseline, sizeof ee); LOAD();
-        bytes_left = i; assert(!RadioState_Save()); bytes_left = -1;
-    }
+    /* No read-back: silent corruption remains undetected by design. */
+    VOL.val = 51; corrupt_write = true;
+    assert(RadioState_Save()); corrupt_write = false;
+    memcpy(ee, baseline, sizeof ee); LOAD();
     RESET(); assert(Settings_Load() == SETTINGS_LEGACY && VOL.val == 2);
     memcpy(ee, baseline, sizeof ee); LOAD();
     display_off = power_removed = save_error = false;
