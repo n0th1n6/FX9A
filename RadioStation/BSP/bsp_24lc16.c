@@ -9,10 +9,14 @@
 
 void e2p_reset()
 {
+#ifdef FX9A_ZEPHYR_I2C
+  i2c_reset(); /* Includes nine recovery clocks and STOP. */
+#else
   i2c_start();
   i2c_reset();
   i2c_start();
   i2c_stop();
+#endif
 }
 
 /* Poll the same device/block address after STOP. Busy NACK is normal.
@@ -26,7 +30,8 @@ static bool e2p_wait_ready(uint8_t control)
     i2c_tx(control);
     bool ready = i2c_getack() != NOACK;
     i2c_stop();
-    if (ready && E2P_BUS_OK()) return true;
+    if (!E2P_BUS_OK()) return false;
+    if (ready) return true;
   }
   return false;
 }
@@ -197,6 +202,7 @@ bool e2p_read(uint16_t addr, uint8_t *rdata, uint16_t len)
         {
 	  rdata[i] = i2c_rx();
           i2c_ack();
+          if (!E2P_BUS_OK()) { i2c_stop(); return false; }
         }
         rdata[len-1] = i2c_rx();
 	i2c_noack();
