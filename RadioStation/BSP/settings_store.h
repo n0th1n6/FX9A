@@ -1,7 +1,8 @@
 #ifndef FX9A_SETTINGS_STORE_H
 #define FX9A_SETTINGS_STORE_H
 #include <stdbool.h>
-/* Existing record offsets remain compatible. Metadata is stored at 1152. */
+#include <stdint.h>
+/* Existing record offsets remain compatible. Legacy marker at 1600; obsolete metadata ignored. */
 typedef enum { SETTINGS_LEGACY, SETTINGS_VALID, SETTINGS_EMPTY,
                SETTINGS_CORRUPT, SETTINGS_IO_ERROR } SettingsResult;
 /* Debugger-visible runtime diagnostics; never stored in EEPROM. */
