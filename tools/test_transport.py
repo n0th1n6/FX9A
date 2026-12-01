@@ -31,6 +31,8 @@ program = r'''
 #define E2P_ADDR_VOL 992
 #define E2P_ADDR_SAVE 1600
 #define NOACK 1
+#define E2P_BUS_OK() (!bus_fault)
+static bool bus_fault;
 static unsigned starts, stops, acks, ack_index, fail_ack, reads, nacks, delays;
 static uint8_t sent[256], received[256];
 static unsigned busy_from, busy_count;
@@ -46,6 +48,7 @@ static void i2c_noack(void) { ++nacks; }
 static void delay_us(unsigned us) { assert(us == 100); ++delays; }
 static void reset(void) {
     starts = stops = acks = ack_index = fail_ack = reads = nacks = delays = sent_count = busy_from = busy_count = 0;
+    bus_fault = false;
 }
 ''' + '\n'.join(function(source, n) for n in ('e2p_wait_ready', 'e2p_write_byte', 'e2p_write_mulbyte', 'e2p_write',
     'e2p_read', 'e2p_vol_write', 'e2p_vol_read', 'e2p_save_read')) + r'''
@@ -87,6 +90,10 @@ int main(void) {
     reset(); received[0] = 12; received[1] = 34;
     assert(e2p_read(992, data, 2));
     assert(data[0] == 12 && data[1] == 34 && acks == 1 && nacks == 1);
+    reset(); bus_fault = true;
+    assert(!e2p_read(992, data, 1));
+    reset(); bus_fault = true;
+    assert(!e2p_write(992, data, 1) && delays == 0);
     puts("PASS: saved volume/marker addresses, save transaction, page boundaries, ACK polling, timeout and EEPROM NACK recovery");
 }
 '''
