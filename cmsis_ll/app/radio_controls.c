@@ -7,6 +7,7 @@
 #include "meter_cal.h"
 #include "settings_validation.h"
 #include "radio_state.h"
+#include "settings_store.h"
 #include "radio_ui.h"
 #include "ll_pins.h"
 #include "stm32f1xx_ll_bus.h"
@@ -408,7 +409,15 @@ void key_task()
         {
           if (!RadioState_Save()) {
             oled_ts((uint8_t *)"ERR");
-            break; /* Keep power held so the operator can retry/recover. */
+            /* Show the fault and address before any power cycle loses RAM. */
+            uint8_t detail[] = "ERR 0 @0000";
+            static const char hex[] = "0123456789ABCDEF";
+            detail[4] = '0' + Settings_LastDiagnostic.fault;
+            uint16_t address = Settings_LastDiagnostic.address;
+            for (unsigned i = 0; i < 4; ++i)
+              detail[7 + i] = hex[(address >> (12 - i * 4)) & 15];
+            oled_ascii_1608(0, 0, detail);
+            break; /* Preserve power and diagnostics after a failed save. */
           }
           isRun = false;
           oled_display_off();

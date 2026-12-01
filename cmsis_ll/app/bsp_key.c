@@ -51,6 +51,10 @@
 #define PADDLE_PORT GPIOE
 
 static KEY_AttrDef key;
+/* Scanner state continues changing after release. Keep a separate immutable
+ * event until the main loop has handled it, including during OLED refreshes.
+ */
+static KEY_AttrDef pending_key;
 static EncoderState channel_encoder;
 static EncoderState volume_encoder;
 static uint8_t key_scan_divider;
@@ -82,7 +86,7 @@ static uint8_t encoder_trace_previous = 0xff;
 #endif
 static void encoders_init(void);
 void key_timer_callback(void);
-bool key_availlble = false;
+volatile bool key_availlble = false;
 uint8_t KVal = 0;
 uint8_t K9_A = 0;
 uint8_t K9_B = 0;
@@ -407,8 +411,12 @@ void key_readkeyer()
 
 bool key_ispress(KEY_AttrDef *rkey)
 {
-  *rkey = key;
-  return key_availlble; 
+  uint32_t mask = __get_PRIMASK();
+  __disable_irq();
+  bool available = key_availlble;
+  if (available) *rkey = pending_key;
+  __set_PRIMASK(mask);
+  return available;
 }
 
 void key_clear()
@@ -439,7 +447,7 @@ void key_calback( void  )
       {
         if( key.state == keyShot)
         {
-          key_availlble = true; 
+          KEY_SoftwareSet(kVal, keyShot);
         } 
       }
       kVal = kTmp;        //保存新按键值
@@ -464,19 +472,22 @@ void key_calback( void  )
     {
       key.val = kVal;
       key.state = keyLong;
-      key_availlble = true; 
+      KEY_SoftwareSet(kVal, keyLong);
     }
   }
 }
 
 void KEY_SoftwareSet(uint8_t kval, KEY_State state)
 {
-  if( key_availlble == false)
+  uint32_t mask = __get_PRIMASK();
+  __disable_irq();
+  if (!key_availlble)
   {
-    key.val = kval;
-    key.state = state;
-    key_availlble = true; 
+    pending_key.val = kval;
+    pending_key.state = state;
+    key_availlble = true;
   }
+  __set_PRIMASK(mask);
 }
 
 // 主编码器，没有防抖

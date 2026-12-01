@@ -12,6 +12,11 @@
  */
 #define I2C_SETUP_US 5
 
+/* Runtime evidence for debugger diagnosis; no change to bus timing constants. */
+volatile uint32_t fx9a_i2c_nack_count;
+volatile uint8_t fx9a_i2c_last_nack_byte;
+static uint8_t last_tx_byte;
+
 void SET_E2P_MODE(uint8_t bit)
 {
   if( bit )
@@ -160,12 +165,17 @@ uint8_t i2c_getack()
   delay_us(I2C_DELAY_US);
   SET_I2C_SDA_DIR(OUTPUT);
   
+  if (val) {
+    fx9a_i2c_last_nack_byte = last_tx_byte;
+    ++fx9a_i2c_nack_count;
+  }
   return ( (val==1)?NOACK:ACK );
 }
 
 void i2c_tx(uint8_t wdata)
 {
   uint8_t i;
+  last_tx_byte = wdata;
 
   for(i=0;i<8;i++)
   {

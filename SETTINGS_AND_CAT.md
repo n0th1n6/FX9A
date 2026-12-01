@@ -21,20 +21,32 @@ Existing radios with no metadata load the legacy records with semantic bounds
 checks. Boot never writes defaults to EEPROM automatically. If a read fails or
 metadata/checksum is invalid, the radio uses safe RAM defaults and blocks normal
 settings saves so the stored bytes remain available for recovery. An explicit
-factory reset initializes and saves new defaults. If shutdown saving fails, the
-radio displays `ERR` in the TS area and retains power, allowing another save
-attempt. After a boot-time read/check failure, an explicit power-button save
-revalidates the stored data without applying it over the current RAM settings.
-If the EEPROM is readable and valid (or empty), saving resumes with the current
-edits. Continued I/O errors or corrupt records retain `ERR` and keep power on;
-corrupt data still requires recovery or an explicit factory reset. This does not
-add periodic saving or automatically overwrite failed records at boot.
+factory reset initializes and saves new defaults. After a boot-time read/check
+failure, an explicit power-button save revalidates the stored data without
+applying it over the current RAM settings. If the EEPROM is readable and valid
+(or empty), saving resumes with the current edits. Corrupt data still requires
+recovery or an explicit factory reset. When saving fails, shutdown shows `ERR`
+and retains power so the failure can be diagnosed and pending edits retained.
+CMSIS also displays `ERR n @hhhh` with the fault number and hexadecimal EEPROM
+address, allowing the failure to be reported before a power cycle loses RAM.
+Power-hold is released only after a successful save. Neither path adds periodic
+saving or automatically overwrites failed records at boot.
 Verify these display and power-hold behaviors on hardware before deployment.
 
 Older firmware can read the unchanged legacy records. If older firmware saves
 settings after metadata has been created, the checksum becomes stale: use an
 explicit reset or restore a coherent EEPROM backup before returning to these
 images. There is no automatic destructive migration.
+
+Runtime diagnosis is available through `Settings_LastDiagnostic` in the debugger.
+It distinguishes write failure, verification read failure, verification byte
+mismatch, ordinary read failure, invalid metadata, and payload CRC mismatch.
+`address` is the failing transfer start, or the exact mismatching byte for a
+verification mismatch; `expected`/`actual` capture that byte mismatch. These
+fields are RAM-only and reset at the next settings operation. CMSIS also exposes
+`fx9a_i2c_nack_count` and `fx9a_i2c_last_nack_byte` to identify rejected bus bytes.
+Returning to default settings alone does not distinguish an I2C read failure
+from an unfinished record: both deliberately load safe RAM defaults.
 
 CAT parsing now validates supported write lengths and values, answers malformed
 or unsupported commands with `?;`, separates VFO A/B access, clamps key speed,

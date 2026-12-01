@@ -5,6 +5,13 @@
 #include "bsp_24lc16.h"
 #include <string.h>
 
+volatile SettingsDiagnostic Settings_LastDiagnostic;
+static void diagnostic(SettingsFault fault, uint16_t address,
+                       uint8_t expected, uint8_t actual)
+{
+  Settings_LastDiagnostic = (SettingsDiagnostic){fault, address, expected, actual};
+}
+
 #define META_ADDR 1152u
 #define META_SIZE 20u
 static const uint8_t magic[4] = {'F', 'X', 'S', '1'};
@@ -56,10 +63,22 @@ static uint32_t get32(const uint8_t *p)
 static bool write_verified(uint16_t addr, uint8_t *data, uint16_t len)
 {
   uint8_t check[8];
-  if (!e2p_write(addr, data, len)) return false;
+  if (!e2p_write(addr, data, len)) {
+    diagnostic(SETTINGS_FAULT_WRITE, addr, 0, 0);
+    return false;
+  }
   while (len) {
     uint16_t n = len > sizeof check ? sizeof check : len;
-    if (!e2p_read(addr, check, n) || memcmp(check, data, n)) return false;
+    if (!e2p_read(addr, check, n)) {
+      diagnostic(SETTINGS_FAULT_VERIFY_READ, addr, 0, 0);
+      return false;
+    }
+    for (uint16_t i = 0; i < n; ++i) {
+      if (check[i] != data[i]) {
+        diagnostic(SETTINGS_FAULT_VERIFY_BYTES, addr + i, data[i], check[i]);
+        return false;
+      }
+    }
     addr += n; data += n; len -= n;
   }
   return true;
@@ -67,8 +86,12 @@ static bool write_verified(uint16_t addr, uint8_t *data, uint16_t len)
 static bool transfer(bool write, uint16_t addr, void *data, uint16_t len,
                      uint32_t *crc)
 {
-  if (write ? !write_verified(addr, data, len) : !e2p_read(addr, data, len))
+  if (write) {
+    if (!write_verified(addr, data, len)) return false;
+  } else if (!e2p_read(addr, data, len)) {
+    diagnostic(SETTINGS_FAULT_READ, addr, 0, 0);
     return false;
+  }
   *crc = crc_update(*crc, data, len);
   return true;
 }
@@ -99,16 +122,29 @@ static bool payload(bool write, uint32_t *crc)
 static SettingsResult read_settings(bool apply)
 {
   uint8_t marker, meta[META_SIZE];
-  if (!e2p_read(E2P_ADDR_SAVE, &marker, 1) ||
-      !e2p_read(META_ADDR, meta, sizeof meta)) return SETTINGS_IO_ERROR;
+  diagnostic(SETTINGS_FAULT_NONE, 0, 0, 0);
+  if (!e2p_read(E2P_ADDR_SAVE, &marker, 1)) {
+    diagnostic(SETTINGS_FAULT_READ, E2P_ADDR_SAVE, 0, 0);
+    return SETTINGS_IO_ERROR;
+  }
+  if (!e2p_read(META_ADDR, meta, sizeof meta)) {
+    diagnostic(SETTINGS_FAULT_READ, META_ADDR, 0, 0);
+    return SETTINGS_IO_ERROR;
+  }
   bool tagged = !memcmp(meta, magic, 4) || !memcmp(meta + 16, tail, 4);
   if (tagged && (memcmp(meta, magic, 4) || memcmp(meta + 16, tail, 4) ||
       meta[4] != 1 || meta[5] != 1 || meta[6] || meta[7] ||
-      get32(meta + 12) != ~crc_update(~0u, meta, 12))) return SETTINGS_CORRUPT;
+      get32(meta + 12) != ~crc_update(~0u, meta, 12))) {
+    diagnostic(SETTINGS_FAULT_METADATA, META_ADDR, 1, meta[5]);
+    return SETTINGS_CORRUPT;
+  }
   if (marker != 0x5a) return tagged ? SETTINGS_CORRUPT : SETTINGS_EMPTY;
   uint32_t crc = ~0u;
   if (!payload(false, &crc)) return SETTINGS_IO_ERROR;
-  if (tagged && get32(meta + 8) != ~crc) return SETTINGS_CORRUPT;
+  if (tagged && get32(meta + 8) != ~crc) {
+    diagnostic(SETTINGS_FAULT_PAYLOAD_CRC, META_ADDR + 8, 0, 0);
+    return SETTINGS_CORRUPT;
+  }
   if (apply) copy_live(false);
   return tagged ? SETTINGS_VALID : SETTINGS_LEGACY;
 }
@@ -122,6 +158,7 @@ SettingsResult Settings_Check(void)
 }
 bool Settings_Save(void)
 {
+  diagnostic(SETTINGS_FAULT_NONE, 0, 0, 0);
   copy_live(true);
   uint8_t meta[META_SIZE] = {0};
   memcpy(meta, magic, 4); memcpy(meta + 16, tail, 4); meta[4] = 1;

@@ -11,9 +11,17 @@ static uint8_t ee[2048];
 uint32_t settings_irq_mask;
 static bool encoder_during_save, corrupt_write;
 static bool display_off, power_removed, save_error;
+static char save_detail[12];
 void oled_ts(uint8_t *s) { save_error = !strcmp((char *)s,"ERR"); }
+void oled_ascii_1608(uint8_t x, uint8_t y, uint8_t *s) {
+    assert(x == 0 && y == 0 && strlen((char *)s) == 11);
+    assert(save_error && isRun && !display_off && !power_removed);
+    memcpy(save_detail, s, sizeof save_detail);
+}
 void oled_display_off(void) { display_off = true; }
-void delay_ms(uint32_t ms) { assert(ms == 100); }
+void delay_ms(uint32_t ms) {
+    assert(ms == 100 && !isRun && display_off && !power_removed);
+}
 void power_off(void) { power_removed = true; }
 static int fail_after = -1, operations, writes;
 static bool io_fail, tx, tune;
@@ -159,10 +167,32 @@ int main(void) {
         }
     }
     tune = tx = false; FIL.func = W;
-    isRun = true; io_fail = true; power_button();
-    assert(isRun && save_error && !power_removed && !display_off);
-    io_fail = false; power_button();
-    assert(!isRun && power_removed && display_off);
+    /* Exercise actual save write failure and failed readback, not only an
+     * unavailable EEPROM at boot. All must preserve power for diagnosis.
+     */
+    for (unsigned fault = 0; fault < 3; ++fault) {
+        memcpy(ee, baseline, sizeof ee); LOAD();
+        isRun = true; display_off = power_removed = save_error = false;
+        io_fail = fault == 0; corrupt_write = fault == 1;
+        operations = 0; fail_after = fault == 2 ? 1 : -1;
+        power_button();
+        assert(isRun && save_error && !power_removed && !display_off);
+        assert(Settings_LastDiagnostic.address == 1152);
+        const SettingsFault expected_fault[] = {SETTINGS_FAULT_WRITE,
+            SETTINGS_FAULT_VERIFY_BYTES, SETTINGS_FAULT_VERIFY_READ};
+        assert(Settings_LastDiagnostic.fault == expected_fault[fault]);
+        assert(!strcmp(save_detail + 5, " @0480"));
+        assert(save_detail[4] == '0' + expected_fault[fault]);
+        if (fault == 1) {
+            assert(Settings_LastDiagnostic.expected == 'F');
+            assert(Settings_LastDiagnostic.actual == ('F' ^ 1));
+        }
+        io_fail = corrupt_write = false; fail_after = -1;
+    }
+    memcpy(ee, baseline, sizeof ee); LOAD();
+    isRun = true; display_off = power_removed = save_error = false;
+    power_button();
+    assert(!isRun && !save_error && power_removed && display_off);
     isRun = true;
     command("KY"); assert(!strcmp(reply,"KY0;"));
     command("RA"); assert(!strcmp(reply,"RA0000;"));
@@ -208,5 +238,5 @@ int main(void) {
         for (unsigned j=0; j<sizeof input; ++j) { random = random*1664525u+1013904223u; input[j] = random>>24; }
         Kenwood_CmdParser(input, i % 34);
     }
-    puts("PASS: production settings/CAT: legacy/CRC save retry after boot I/O failure, interrupted saves, corruption protection, responses and RF interlocks");
+    puts("PASS: production settings/CAT: power retained on save failures, legacy/CRC boot recovery, interrupted saves, corruption protection, responses and RF interlocks");
 }
