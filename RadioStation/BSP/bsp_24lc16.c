@@ -1,13 +1,22 @@
 #include "bsp_24lc16.h"
+#ifdef FX9A_ZEPHYR_I2C
+#define E2P_BUS_OK() i2c_bus_ok()
+#else
+#define E2P_BUS_OK() true
+#endif
 
 // 接24C16储存器 PE2/1-7/WC   PE3/2-6/SCL   PE4/3-5/SDA
 
 void e2p_reset()
 {
+#ifdef FX9A_ZEPHYR_I2C
+  i2c_reset(); /* Includes nine recovery clocks and STOP. */
+#else
   i2c_start();
   i2c_reset();
   i2c_start();
   i2c_stop();
+#endif
 }
 
 /* Poll the same device/block address after STOP. Busy NACK is normal.
@@ -21,6 +30,7 @@ static bool e2p_wait_ready(uint8_t control)
     i2c_tx(control);
     bool ready = i2c_getack() != NOACK;
     i2c_stop();
+    if (!E2P_BUS_OK()) return false;
     if (ready) return true;
   }
   return false;
@@ -60,7 +70,7 @@ uint8_t e2p_write_byte(uint16_t addr, uint8_t wdata)
         }
 	  	
 	i2c_stop();
-	return e2p_wait_ready(ccode);
+	return E2P_BUS_OK() && e2p_wait_ready(ccode);
 }
 
 // len : 0~8
@@ -101,7 +111,7 @@ uint8_t e2p_write_mulbyte(uint16_t addr, uint8_t *wdata, uint8_t len)
         }
         } 	
 	i2c_stop();
-	return e2p_wait_ready(ccode);
+	return E2P_BUS_OK() && e2p_wait_ready(ccode);
 }
 
 bool e2p_write(uint16_t addr, uint8_t *data, uint16_t len)
@@ -154,7 +164,7 @@ uint8_t e2p_read_byte(uint16_t addr)
 	i2c_noack();
 	i2c_stop();
 	
-	return tmp;
+	return E2P_BUS_OK() ? tmp : 0xff;
 }
 
 bool e2p_read(uint16_t addr, uint8_t *rdata, uint16_t len)
@@ -192,12 +202,12 @@ bool e2p_read(uint16_t addr, uint8_t *rdata, uint16_t len)
         {
 	  rdata[i] = i2c_rx();
           i2c_ack();
+          if (!E2P_BUS_OK()) { i2c_stop(); return false; }
         }
         rdata[len-1] = i2c_rx();
 	i2c_noack();
 	i2c_stop();
-        
-        return true;
+        return E2P_BUS_OK();
 }
 
 
