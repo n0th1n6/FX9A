@@ -32,4 +32,7 @@ uint8_t i2c_getack();
 void SET_E2P_MODE(uint8_t bit);
 
 void i2c_reset();
+#ifdef FX9A_ZEPHYR_I2C
+bool i2c_bus_ok(void);
+#endif
 #endif
