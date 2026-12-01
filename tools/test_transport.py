@@ -10,7 +10,7 @@ root = Path(__file__).resolve().parents[1]
 bsp = root / 'RadioStation/BSP'
 
 def function(source, name):
-    m = re.search(r'(?:void|bool|uint8_t) ' + name + r'\([^)]*\)\s*\{', source)
+    m = re.search(r'(?:static )?(?:void|bool|uint8_t) ' + name + r'\([^)]*\)\s*\{', source)
     assert m, name
     end, depth = m.end(), 1
     while depth:
@@ -32,20 +32,22 @@ program = r'''
 #define E2P_ADDR_SAVE 1600
 #define NOACK 1
 static unsigned starts, stops, acks, ack_index, fail_ack, reads, nacks, delays;
-static uint8_t sent[128], received[16];
+static uint8_t sent[256], received[256];
+static unsigned busy_from, busy_count;
 static unsigned sent_count;
 static void i2c_start(void) { ++starts; }
 static void i2c_stop(void) { ++stops; }
 static void i2c_tx(uint8_t value) { assert(sent_count < sizeof sent); sent[sent_count++] = value; }
-static uint8_t i2c_getack(void) { return ++ack_index == fail_ack; }
+static uint8_t i2c_getack(void) { ++ack_index; return ack_index == fail_ack ||
+    (busy_count && ack_index >= busy_from && ack_index - busy_from < busy_count); }
 static uint8_t i2c_rx(void) { return received[reads++]; }
 static void i2c_ack(void) { ++acks; }
 static void i2c_noack(void) { ++nacks; }
-static void delay_ms(unsigned ms) { assert(ms == 8); ++delays; }
+static void delay_us(unsigned us) { assert(us == 100); ++delays; }
 static void reset(void) {
-    starts = stops = acks = ack_index = fail_ack = reads = nacks = delays = sent_count = 0;
+    starts = stops = acks = ack_index = fail_ack = reads = nacks = delays = sent_count = busy_from = busy_count = 0;
 }
-''' + '\n'.join(function(source, n) for n in ('e2p_write_mulbyte', 'e2p_write',
+''' + '\n'.join(function(source, n) for n in ('e2p_wait_ready', 'e2p_write_byte', 'e2p_write_mulbyte', 'e2p_write',
     'e2p_read', 'e2p_vol_write', 'e2p_vol_read', 'e2p_save_read')) + r'''
 int main(void) {
     reset(); received[0] = 60;
@@ -56,7 +58,7 @@ int main(void) {
     assert(e2p_save_read() == 0x5a);
     assert(sent[0] == 0xac && sent[1] == 0x40 && sent[2] == 0xad);
     reset(); e2p_vol_write(37);
-    assert(starts == 1 && stops == 1 && sent_count == 3);
+    assert(starts == 2 && stops == 2 && sent_count == 4 && sent[3] == 0xa6);
     assert(sent[0] == 0xa6 && sent[1] == 0xe0 && sent[2] == 37 && delays == 1);
     for (unsigned phase = 1; phase <= 3; ++phase) {
         reset(); fail_ack = phase; uint8_t value = 0x55;
@@ -65,12 +67,19 @@ int main(void) {
     }
     reset(); uint8_t data[18] = {0};
     assert(e2p_write(7, data, sizeof data));
-    assert(starts == 4 && stops == 4 && delays == 4 && sent_count == 26);
+    assert(starts == 8 && stops == 8 && delays == 4 && sent_count == 30);
     for (unsigned phase = 1; phase <= 3; ++phase) {
         reset(); fail_ack = phase;
         assert(!e2p_write(7, data, sizeof data));
         assert(starts == 1 && stops == 1 && !delays);
     }
+    reset(); busy_from = 4; busy_count = 3;
+    assert(e2p_write_byte(992, 37));
+    assert(delays == 4 && starts == 5 && stops == 5 && sent_count == 7);
+    for (unsigned i = 3; i < sent_count; ++i) assert(sent[i] == 0xa6);
+    reset(); busy_from = 4; busy_count = 80;
+    assert(!e2p_write(992, data, 1));
+    assert(delays == 80 && starts == 81 && stops == 81);
     reset(); assert(e2p_read(0, data, 0) && !starts);
     assert(!e2p_read(2047, data, 2) && !e2p_write(2047, data, 2));
     assert(!e2p_read(2049, data, 0) && !e2p_write(2049, data, 0));
@@ -78,7 +87,7 @@ int main(void) {
     reset(); received[0] = 12; received[1] = 34;
     assert(e2p_read(992, data, 2));
     assert(data[0] == 12 && data[1] == 34 && acks == 1 && nacks == 1);
-    puts("PASS: saved volume/marker addresses, save transaction, page boundaries and EEPROM NACK recovery");
+    puts("PASS: saved volume/marker addresses, save transaction, page boundaries, ACK polling, timeout and EEPROM NACK recovery");
 }
 '''
 
