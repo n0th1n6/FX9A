@@ -76,35 +76,6 @@ volatile uint32_t fx9a_i2c_bus_fault_count;
 #endif
 void i2c_init(void)
 {
-  /* Release both I2C lines and assert write protect before enabling
-   * outputs. board_init() has already enabled the GPIOE clock.
-   * The 24LC16 is not written by this initialization routine.
-   */
-  I2C_PORT->BSRR = E2P_WC | I2C_SDA | I2C_SCK;
-
-  /* Exact STM32F1 CRL equivalents of the working StdPeriph setup:
-   * PE2: GPIO_Mode_Out_PP, 2 MHz  -> 0x2
-   * PE3: GPIO_Mode_Out_OD, 2 MHz  -> 0x6
-   * PE4: GPIO_Mode_Out_OD, 2 MHz  -> 0x6
-   */
-  const uint32_t mask = (0xfu << 8) | (0xfu << 12) | (0xfu << 16);
-  const uint32_t config = (0x2u << 8) | (0x6u << 12) | (0x6u << 16);
-  I2C_PORT->CRL = (I2C_PORT->CRL & ~mask) | config;
-#ifdef FX9A_ZEPHYR_I2C
-  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-  uint32_t before = DWT->CYCCNT;
-  for (unsigned i = 0; i < 16; ++i) __NOP();
-  dwt_ready = DWT->CYCCNT != before;
-  active = bus_fault = false;
-#endif
-}
-
-
-#ifdef FX9A_ZEPHYR_I2C
-#endif
-void i2c_init(void)
-{
   GPIO_InitTypeDef GPIO_InitStructure;
   GPIO_SetBits(I2C_PORT, E2P_WC | I2C_SDA | I2C_SCK);
   
