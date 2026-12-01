@@ -3,7 +3,7 @@
 from pathlib import Path
 import os, re, subprocess, tempfile
 root = Path(__file__).resolve().parents[1]
-native = (root/'cmsis_ll').exists()
+native = (root/'cmsis_ll/CMakeLists.txt').is_file()
 bsp = root/'RadioStation/BSP'
 app = root/'cmsis_ll/app' if native else bsp
 headers = root/'cmsis_ll/board' if native else bsp
