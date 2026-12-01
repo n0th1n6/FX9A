@@ -1,22 +1,22 @@
 # Settings persistence and CAT behavior
 
-The Mbed master branch uses the original EEPROM record layout and the legacy
-0x5A save marker at address 1600. CRC metadata at 1152..1171 is ignored and
-left untouched. CMSIS-LL retains its previous implementation until hardware
-validation of this simplification.
+Both firmware branches retain the original EEPROM layout and 0x5A marker
+at 1600. Obsolete CRC metadata and calibration are untouched.
 
-Settings are captured in a stable RAM snapshot and written directly to EEPROM,
-without read-back verification or CRC calculation. All 100 memory channels are
-still saved because current memory edits are RAM-only until shutdown. The
-existing I2C ACK checks, page-boundary handling and settings range validation
-remain. Calibration at 1104..1133 is not modified.
+Startup reads memory and VFO records in sequential chunks confined to
+256-byte banks, then reads the remaining settings. A RAM baseline records
+the bytes actually loaded. Shutdown snapshots live settings and writes
+only changed records, with no CRC or read-back verification. Unchanged
+settings need no EEPROM write, including the marker. A blank EEPROM or
+failed write requires a complete initialization/retry. ACK polling replaces
+the fixed 8 ms write wait: at most 80 probes, spaced by 100 us plus bus
+overhead. Busy NACKs are expected and may appear in raw I2C diagnostics.
+Eight-byte write boundaries are retained for compatibility.
 
-Boot loads the legacy records if the marker is present. Failed reads use RAM
-defaults without writing EEPROM; an explicit save retries the read check.
-Shutdown still displays ERR and retains power if an actual EEPROM operation
-reports failure. There is no longer detection of silent write corruption or
-interrupted saves. Back up EEPROM before testing; older CRC-enforcing firmware
-may reject records saved by this version because its metadata is stale.
+Boot read errors use RAM defaults and normal save retries the read check.
+Reported I/O failures retain power and ERR. Runtime diagnostics record
+the failing record address. Silent corruption and interrupted saves are
+not detected; back up EEPROM before hardware testing.
 
 CAT parsing now validates supported write lengths and values, answers malformed
 or unsupported commands with `?;`, separates VFO A/B access, clamps key speed,
@@ -32,8 +32,7 @@ This is a subset of the [Kenwood reference](https://www.kenwood.com/i/products/i
 not full TS-590 emulation. MR01/M4 remain the existing FX-9A extension.
 
 Run `python3 tools/test_settings_cat.py` and `python3 tools/test_transport.py`.
-These link production modules with mocked EEPROM/RF and exercise interrupted
-saves at each operation and byte, ignored legacy metadata, settings range checks, failure
-propagation, parser fuzzing, all implemented queries and RF/TUNE interlocks.
+These link production modules with mocked EEPROM/RF and exercise selective writes,
+block reads, failure propagation, parser fuzzing and RF/TUNE interlocks.
 RF behavior, synthesizer settling, real CAT clients and EEPROM timing still need
 connected-radio checks. No hardware flash is part of these changes.
