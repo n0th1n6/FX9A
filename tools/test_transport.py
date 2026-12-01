@@ -82,7 +82,7 @@ int main(void) {
 }
 '''
 
-uart_path = root/'cmsis_ll/app/bsp_usart.c' if (root/'cmsis_ll').exists() else bsp/'bsp_usart.c'
+uart_path = root/'cmsis_ll/app/bsp_usart.c' if (root/'cmsis_ll/CMakeLists.txt').is_file() else bsp/'bsp_usart.c'
 uart = (uart_path).read_text(encoding='latin1')
 uart_program = r'''
 #include <assert.h>

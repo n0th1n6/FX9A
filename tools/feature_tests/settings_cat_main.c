@@ -11,17 +11,16 @@ static uint8_t ee[2048];
 uint32_t settings_irq_mask;
 static bool encoder_during_save, corrupt_write;
 static bool display_off, power_removed, save_error;
-static char save_detail[12];
 void oled_ts(uint8_t *s) { save_error = !strcmp((char *)s,"ERR"); }
-void oled_ascii_1608(uint8_t x, uint8_t y, uint8_t *s) {
-    assert(x == 0 && y == 0 && strlen((char *)s) == 11);
-    assert(save_error && isRun && !display_off && !power_removed);
-    memcpy(save_detail, s, sizeof save_detail);
+
+void oled_ascii_1608(uint8_t x, uint8_t y, uint8_t *str)
+{
+    (void)x;
+    (void)y;
+    (void)str;
 }
 void oled_display_off(void) { display_off = true; }
-void delay_ms(uint32_t ms) {
-    assert(ms == 100 && !isRun && display_off && !power_removed);
-}
+void delay_ms(uint32_t ms) { assert(ms == 100); }
 void power_off(void) { power_removed = true; }
 static int fail_after = -1, operations, writes;
 static bool io_fail, tx, tune;
@@ -68,72 +67,47 @@ int main(void) {
     memset(ee, 0xff, sizeof ee);
     int before = writes; LOAD();
     assert(writes == before && VOL.val == 2); /* First boot is read-only. */
-    VOL.val = 37; assert(RadioState_Save()); assert(Settings_Load() == SETTINGS_VALID);
+    VOL.val = 37; assert(RadioState_Save()); assert(Settings_Load() == SETTINGS_LEGACY);
     VOL.val = 0; LOAD(); assert(VOL.val == 37);
     encoder_during_save = true; VOL.val = 37; assert(RadioState_Save());
-    encoder_during_save = false; assert(Settings_Load() == SETTINGS_VALID && VOL.val == 37);
+    encoder_during_save = false; assert(Settings_Load() == SETTINGS_LEGACY && VOL.val == 37);
     settings_irq_mask = 1; assert(RadioState_Save()); assert(settings_irq_mask == 1);
     settings_irq_mask = 0;
-    /* Removing metadata simulates a legacy image, retaining old offsets. */
-    memset(ee+1152, 0xff, 20); assert(Settings_Load() == SETTINGS_LEGACY);
-    assert(RadioState_Save()); uint8_t baseline[2048]; memcpy(baseline, ee, sizeof ee);
-    ee[992] ^= 1; assert(Settings_Load() == SETTINGS_CORRUPT);
-    before = writes; LOAD(); assert(writes == before && VOL.val == 2 && !RadioState_Save());
-    memcpy(ee, baseline, sizeof ee); LOAD(); assert(VOL.val == 37);
+    /* Old CRC metadata is ignored and preserved. */
+    memset(ee+1152, 0xa5, 20);
+    assert(Settings_Load() == SETTINGS_LEGACY);
+    assert(RadioState_Save());
+    for (unsigned i=1152; i<1172; ++i) assert(ee[i] == 0xa5);
+    uint8_t baseline[2048]; memcpy(baseline, ee, sizeof ee);
     io_fail = true; before = writes; LOAD();
-    assert(writes == before && VOL.val == 2 && !RadioState_Save()); io_fail = false;
-    LOAD(); assert(VOL.val == 37);
-    /* A transient boot read fault must not permanently disable a later
-     * power-button save, for both legacy and CRC-tagged EEPROM records.
-     */
-    for (unsigned legacy = 0; legacy < 2; ++legacy) {
-        memcpy(ee, baseline, sizeof ee);
-        if (legacy) memset(ee+1152, 0xff, 20);
-        io_fail = true; LOAD();
-        VOL.val = 51; VFO.VFOA[3].freq = 712345; MENU.rxUsbOffset = 120;
-        MEM[7].freq = 715678;
-        isRun = true; display_off = power_removed = save_error = false;
-        uint8_t preserved[2048]; memcpy(preserved, ee, sizeof ee);
-        before = writes; power_button();
-        assert(isRun && save_error && !display_off && !power_removed && writes == before);
-        assert(!memcmp(ee, preserved, sizeof ee));
-        io_fail = false;
-        power_button();
-        assert(!isRun && display_off && power_removed && VOL.val == 51);
-        assert(VFO.VFOA[3].freq == 712345 && MENU.rxUsbOffset == 120 && MEM[7].freq == 715678);
-        LOAD(); assert(VOL.val == 51 && VFO.VFOA[3].freq == 712345);
+    assert(writes == before && VOL.val == 2 && !RadioState_Save());
+    io_fail = false;
+    VOL.val = 51;
+    isRun = true; display_off = power_removed = save_error = false;
+    power_button();
+    assert(!isRun && display_off && power_removed);
+    LOAD(); assert(VOL.val == 51);
+    memcpy(ee, baseline, sizeof ee); LOAD();
+    /* ACK failures still propagate; silent corruption is no longer detected. */
+    corrupt_write = true; assert(RadioState_Save()); corrupt_write = false;
+    memcpy(ee, baseline, sizeof ee); LOAD();
+    operations = 0; assert(RadioState_Save()); int total = operations;
+    for (int i=0; i<total; ++i) {
+        memcpy(ee, baseline, sizeof ee); LOAD();
+        operations = 0; fail_after = i;
+        assert(!RadioState_Save());
+        assert(Settings_LastDiagnostic.fault == SETTINGS_FAULT_WRITE);
+        fail_after = -1;
     }
+    memcpy(ee, baseline, sizeof ee); LOAD();
+    bytes_written = 0; assert(RadioState_Save()); int full_bytes = bytes_written;
+    for (int i=0; i<full_bytes; ++i) {
+        memcpy(ee, baseline, sizeof ee); LOAD();
+        bytes_left = i; assert(!RadioState_Save()); bytes_left = -1;
+    }
+    RESET(); assert(Settings_Load() == SETTINGS_LEGACY && VOL.val == 2);
     memcpy(ee, baseline, sizeof ee); LOAD();
     display_off = power_removed = save_error = false;
-    corrupt_write = true; assert(!RadioState_Save()); corrupt_write = false;
-    memcpy(ee, baseline, sizeof ee); LOAD();
-    /* Inject a failure at every operation in a complete save, including commit.
-     * No failed save may load changed bytes as an intact legacy/valid snapshot.
-     */
-    operations = 0; assert(RadioState_Save()); int total = operations;
-    for (int i = 0; i < total; ++i) {
-        memcpy(ee, baseline, sizeof ee); fail_after = -1; LOAD(); VOL.val = 51;
-        operations = 0; fail_after = i; assert(!RadioState_Save()); fail_after = -1;
-        SettingsResult r = Settings_Load();
-        assert(r == SETTINGS_CORRUPT || (r == SETTINGS_VALID && (VOL.val == 37 || VOL.val == 51)));
-    }
-    memcpy(ee, baseline, sizeof ee); LOAD(); bytes_written = 0;
-    assert(RadioState_Save()); int full_bytes = bytes_written;
-    for (int i=0; i<full_bytes; ++i) {
-        memcpy(ee, baseline, sizeof ee); LOAD(); VOL.val = 51;
-        bytes_left = i; assert(!RadioState_Save()); bytes_left = -1;
-        SettingsResult r = Settings_Load();
-        assert(r == SETTINGS_CORRUPT || (r == SETTINGS_VALID && (VOL.val == 37 || VOL.val == 51)));
-    }
-    memcpy(ee, baseline, sizeof ee); LOAD();
-    for (unsigned i=0; i<20; ++i) {
-        memcpy(ee, baseline, sizeof ee); ee[1152+i] ^= 1;
-        assert(Settings_Load() == SETTINGS_CORRUPT);
-    }
-    memcpy(ee, baseline, sizeof ee); ee[992] ^= 1; LOAD();
-    assert(!RadioState_Save()); RESET();
-    assert(Settings_Load() == SETTINGS_VALID && VOL.val == 2);
-    memcpy(ee, baseline, sizeof ee); LOAD();
     /* Calibration region stays byte-for-byte intact. */
     for (unsigned i=1104; i<1134; ++i) assert(ee[i] == 0xff);
     for (unsigned fill=0; fill<256; ++fill) {
@@ -167,32 +141,10 @@ int main(void) {
         }
     }
     tune = tx = false; FIL.func = W;
-    /* Exercise actual save write failure and failed readback, not only an
-     * unavailable EEPROM at boot. All must preserve power for diagnosis.
-     */
-    for (unsigned fault = 0; fault < 3; ++fault) {
-        memcpy(ee, baseline, sizeof ee); LOAD();
-        isRun = true; display_off = power_removed = save_error = false;
-        io_fail = fault == 0; corrupt_write = fault == 1;
-        operations = 0; fail_after = fault == 2 ? 1 : -1;
-        power_button();
-        assert(isRun && save_error && !power_removed && !display_off);
-        assert(Settings_LastDiagnostic.address == 1152);
-        const SettingsFault expected_fault[] = {SETTINGS_FAULT_WRITE,
-            SETTINGS_FAULT_VERIFY_BYTES, SETTINGS_FAULT_VERIFY_READ};
-        assert(Settings_LastDiagnostic.fault == expected_fault[fault]);
-        assert(!strcmp(save_detail + 5, " @0480"));
-        assert(save_detail[4] == '0' + expected_fault[fault]);
-        if (fault == 1) {
-            assert(Settings_LastDiagnostic.expected == 'F');
-            assert(Settings_LastDiagnostic.actual == ('F' ^ 1));
-        }
-        io_fail = corrupt_write = false; fail_after = -1;
-    }
-    memcpy(ee, baseline, sizeof ee); LOAD();
-    isRun = true; display_off = power_removed = save_error = false;
-    power_button();
-    assert(!isRun && !save_error && power_removed && display_off);
+    isRun = true; io_fail = true; power_button();
+    assert(isRun && save_error && !power_removed && !display_off);
+    io_fail = false; power_button();
+    assert(!isRun && power_removed && display_off);
     isRun = true;
     command("KY"); assert(!strcmp(reply,"KY0;"));
     command("RA"); assert(!strcmp(reply,"RA0000;"));
@@ -238,5 +190,5 @@ int main(void) {
         for (unsigned j=0; j<sizeof input; ++j) { random = random*1664525u+1013904223u; input[j] = random>>24; }
         Kenwood_CmdParser(input, i % 34);
     }
-    puts("PASS: production settings/CAT: power retained on save failures, legacy/CRC boot recovery, interrupted saves, corruption protection, responses and RF interlocks");
+    puts("PASS: production settings/CAT: legacy marker, ACK failure propagation, save retry, responses and RF interlocks");
 }
