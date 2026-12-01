@@ -3,3 +3,4 @@
 /backups/
 
 /cmsis_ll/vendor/
+/tools/__pycache__/
