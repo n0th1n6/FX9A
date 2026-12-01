@@ -65,22 +65,18 @@ void SET_I2C_SDA_DIR(uint8_t out)
                   (mode << shift);
 }
 
-void i2c_reset()
-{
-  SET_E2P_MODE(0);
-  SET_I2C_SDA_PIN(1);
-  SET_I2C_SCK_PIN(0);
-  delay_us(I2C_DELAY_US); // 钳住总线准备发数据
-  
-  for(uint8_t i=0; i<9; i++)
-  {
-    SET_I2C_SCK_PIN(1);
-    delay_us(I2C_DELAY_US); // 钳住总线准备发数据
-    SET_I2C_SCK_PIN(0);
-    delay_us(I2C_DELAY_US); // 钳住总线准备发数据
-  }
-}
+#ifdef FX9A_ZEPHYR_I2C
+/* Derived from Zephyr v4.2.0 drivers/i2c/i2c_bitbang.c
+ * Copyright (c) 2017 Linaro Ltd.
+ * SPDX-License-Identifier: Apache-2.0
+ * Modified 2026-12-01 for FX-9A: split-byte legacy API, STM32 GPIO/DWT,
+ * conservative standard-mode timing, bounded SCL wait and sticky errors.
+ * See ../third_party/zephyr/LICENSE.
+ */
+static bool active, bus_fault, dwt_ready;
+volatile uint32_t fx9a_i2c_bus_fault_count;
 
+#endif
 void i2c_init(void)
 {
   /* Release both I2C lines and assert write protect before enabling
@@ -97,6 +93,144 @@ void i2c_init(void)
   const uint32_t mask = (0xfu << 8) | (0xfu << 12) | (0xfu << 16);
   const uint32_t config = (0x2u << 8) | (0x6u << 12) | (0x6u << 16);
   I2C_PORT->CRL = (I2C_PORT->CRL & ~mask) | config;
+#ifdef FX9A_ZEPHYR_I2C
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+  uint32_t before = DWT->CYCCNT;
+  for (unsigned i = 0; i < 16; ++i) __NOP();
+  dwt_ready = DWT->CYCCNT != before;
+  active = bus_fault = false;
+#endif
+}
+
+
+#ifdef FX9A_ZEPHYR_I2C
+static void bb_delay(unsigned us)
+{
+  if (!dwt_ready) { delay_us(us); return; }
+  uint32_t start = DWT->CYCCNT;
+  while ((uint32_t)(DWT->CYCCNT - start) < us * 72u) {}
+}
+static bool bb_sda(void) { return (I2C_PORT->IDR & I2C_SDA) != 0u; }
+static void bb_scl(bool high)
+{
+  SET_I2C_SCK_PIN(high);
+  if (!high) return;
+  for (unsigned i = 0; i < 100; ++i) {
+    if (I2C_PORT->IDR & I2C_SCK) return;
+    bb_delay(1);
+  }
+  if (!bus_fault) ++fx9a_i2c_bus_fault_count;
+  bus_fault = true;
+}
+/* Open drain remains configured throughout; a high output releases SDA. */
+static void bb_write_bit(bool bit)
+{
+  SET_I2C_SDA_PIN(bit);
+  bb_delay(1);
+  bb_scl(true);
+  bb_delay(5);
+  bb_scl(false);
+  bb_delay(5);
+}
+static bool bb_read_bit(void)
+{
+  SET_I2C_SDA_PIN(1);
+  bb_delay(1);
+  bb_scl(true);
+  bb_delay(5);
+  bool bit = bb_sda();
+  bb_scl(false);
+  bb_delay(5);
+  return bit;
+}
+bool i2c_bus_ok(void) { return !bus_fault; }
+void i2c_start(void)
+{
+  if (!active) bus_fault = false;
+  SET_I2C_SDA_PIN(1);
+  bb_delay(5);
+  bb_scl(true);
+  bb_delay(5);
+  if (!bb_sda()) {
+    if (!bus_fault) ++fx9a_i2c_bus_fault_count;
+    bus_fault = true;
+  }
+  SET_I2C_SDA_PIN(0);
+  bb_delay(5);
+  bb_scl(false);
+  bb_delay(5);
+  active = true;
+}
+void i2c_stop(void)
+{
+  bb_scl(false);
+  SET_I2C_SDA_PIN(0);
+  bb_delay(5);
+  bb_scl(true);
+  bb_delay(5);
+  SET_I2C_SDA_PIN(1);
+  bb_delay(5);
+  if (!bb_sda()) {
+    if (!bus_fault) ++fx9a_i2c_bus_fault_count;
+    bus_fault = true;
+  }
+  active = false;
+}
+void i2c_reset(void)
+{
+  /* Recover with write protection asserted, then release WP. */
+  SET_E2P_MODE(1);
+  bus_fault = false;
+  active = false;
+  SET_I2C_SDA_PIN(1);
+  for (unsigned i = 0; i < 9; ++i) {
+    bb_scl(false); bb_delay(5);
+    bb_scl(true); bb_delay(5);
+  }
+  i2c_stop();
+  SET_E2P_MODE(0);
+}
+void i2c_ack(void) { bb_write_bit(false); SET_I2C_SDA_PIN(1); }
+void i2c_noack(void) { bb_write_bit(true); }
+uint8_t i2c_getack(void)
+{
+  bool nack = bb_read_bit() || bus_fault;
+  if (nack) {
+    fx9a_i2c_last_nack_byte = last_tx_byte;
+    ++fx9a_i2c_nack_count;
+  }
+  return nack ? NOACK : ACK;
+}
+void i2c_tx(uint8_t byte)
+{
+  last_tx_byte = byte;
+  uint8_t mask = 0x80;
+  do { bb_write_bit((byte & mask) != 0); } while (mask >>= 1);
+  SET_I2C_SDA_PIN(1);
+}
+uint8_t i2c_rx(void)
+{
+  unsigned byte = 1u;
+  do { byte = (byte << 1) | bb_read_bit(); } while (!(byte & 0x100u));
+  return (uint8_t)byte;
+}
+
+#else
+void i2c_reset()
+{
+  SET_E2P_MODE(0);
+  SET_I2C_SDA_PIN(1);
+  SET_I2C_SCK_PIN(0);
+  delay_us(I2C_DELAY_US); // 钳住总线准备发数据
+  
+  for(uint8_t i=0; i<9; i++)
+  {
+    SET_I2C_SCK_PIN(1);
+    delay_us(I2C_DELAY_US); // 钳住总线准备发数据
+    SET_I2C_SCK_PIN(0);
+    delay_us(I2C_DELAY_US); // 钳住总线准备发数据
+  }
 }
 
 void i2c_start()
@@ -217,3 +351,5 @@ uint8_t i2c_rx()
   return tmp;
 }
 
+
+#endif
