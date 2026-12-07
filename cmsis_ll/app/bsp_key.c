@@ -64,6 +64,12 @@ static uint16_t swr_sample_divider;
 extern volatile uint32_t fx9a_ticks_10ms;
 static Fx9aVfoAccel optical_accel;
 #endif
+static void optical_accel_reset(void)
+{
+#ifdef FX9A_VFO_ACCEL
+    fx9a_vfo_accel_reset(&optical_accel);
+#endif
+}
 static int32_t optical_frequency_step(int8_t sign)
 {
 #ifdef FX9A_VFO_ACCEL
@@ -72,6 +78,28 @@ static int32_t optical_frequency_step(int8_t sign)
 #else
     return sign > 0 ? ((FREQ.item & TSItem) ? 100 : 1)
                     : ((FREQ.item & TSItem) ? -100 : -1);
+#endif
+}
+
+/* Main-loop repeats keep each fine action at 10 Hz and allow DDS/UI service
+ * between actions. Protect shared queue and frequency state from optical IRQs.
+ */
+void OpticalTuning_Service(void)
+{
+#ifdef FX9A_VFO_ACCEL
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    if (ATT.val || (FREQ.item & TSItem) || (AIMgr.item & MENUSETItem) ||
+        ((FREQ.item & (RITItem | XITItem)) && !AIMgr.item)) {
+        optical_accel_reset();
+    } else if (!(DRMgr.item & (FREQItem | ALLItem))) {
+        int32_t step = fx9a_vfo_accel_repeat(&optical_accel, fx9a_ticks_10ms);
+        if (step) {
+            Frequency_Tune(step);
+            DRMgr.item |= FREQItem;
+        }
+    }
+    __set_PRIMASK(mask);
 #endif
 }
 
@@ -500,6 +528,9 @@ void KEY_SoftwareSet(uint8_t kval, KEY_State state)
 // R1 - line_2
 static void optical_apply_step(int8_t step)
 {
+  if (ATT.val || (AIMgr.item & MENUSETItem) ||
+      ((FREQ.item & (RITItem | XITItem)) && !AIMgr.item))
+    optical_accel_reset();
   if (ATT.val || !step) return;
   if (step > 0)
   {
@@ -649,6 +680,7 @@ static void optical_irq(void)
   uint32_t port = KEY_23456R1A1BK2A2B_PORT->IDR;
   uint8_t phases = ((port & R1A) ? 2u : 0u) | ((port & R1B) ? 1u : 0u);
   /* A missed transition makes the entire partial cycle ambiguous. */
+  if ((optical_encoder.previous ^ phases) == 3u) optical_accel_reset();
   int8_t step = optical_encoder_update(&optical_encoder, phases);
   optical_apply_step(step);
 }

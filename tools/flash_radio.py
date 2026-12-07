@@ -155,7 +155,9 @@ def main(argv=None):
     parser.add_argument('--toolchain-bin', type=Path, help='ARM toolchain directory for --branch')
     parser.add_argument('--jobs', type=int, help='parallel build jobs for --branch')
     parser.add_argument('--board-revision', choices=('2016_03', 'ORIGINAL'), help='board revision for --branch')
-    parser.add_argument('--vfo-accel', action='store_true', help='enable VFO acceleration with --branch')
+    accel = parser.add_mutually_exclusive_group()
+    accel.add_argument('--vfo-accel', dest='vfo_accel', action='store_true', default=None, help='enable VFO acceleration with --branch')
+    accel.add_argument('--no-vfo-accel', dest='vfo_accel', action='store_false', help='disable VFO acceleration with --branch')
     parser.add_argument('--init-deps', action='store_true', help='initialize missing build dependencies with --branch')
     parser.add_argument('--openocd', default='openocd', help='OpenOCD executable (default: PATH)')
     parser.add_argument('--serial', help='select an ST-Link serial number')
@@ -168,7 +170,7 @@ def main(argv=None):
     if bool(args.image) == bool(args.branch):
         parser.error('Supply either an image or --branch BRANCH, exclusively.')
     if not args.branch and any((args.build_dir, args.toolchain_bin, args.jobs is not None,
-                                args.board_revision, args.vfo_accel, args.init_deps)):
+                                args.board_revision, args.vfo_accel is not None, args.init_deps)):
         parser.error('Build options require --branch.')
     try:
         if args.branch:
@@ -179,7 +181,9 @@ def main(argv=None):
                                 ('--backup-dir', args.backup_dir)):
                 if value is not None:
                     command += [flag, str(value)]
-            for flag in ('yes', 'dry_run', 'skip_eeprom_backup', 'vfo_accel', 'init_deps'):
+            if args.vfo_accel is not None:
+                command.append('--vfo-accel' if args.vfo_accel else '--no-vfo-accel')
+            for flag in ('yes', 'dry_run', 'skip_eeprom_backup', 'init_deps'):
                 if getattr(args, flag):
                     command.append('--' + flag.replace('_', '-'))
             # Keep the loaded CLI implementation even if switching replaces

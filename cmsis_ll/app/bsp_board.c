@@ -303,6 +303,7 @@ void board_task()
   Tune_Task();
   key_task();
   
+  OpticalTuning_Service();
   board_refresh_manager();
   
   if (!Tune_IsActive() && (RADIO.mode == CWA || RADIO.mode == CWB))

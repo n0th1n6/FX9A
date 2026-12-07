@@ -56,8 +56,9 @@ invocations use the scripts present in that selected branch.
 ./tools/build_radio.py --flash --dry-run  # Preview; no files, downloads or USB access.
 ```
 
-Defaults are Release, board revision `2016_03`, VFO acceleration OFF, and up to
-eight parallel build jobs. Use `--board-revision ORIGINAL`, `--vfo-accel`,
+Defaults are Release, board revision `2016_03`, VFO acceleration ON for CMSIS/LL
+(OFF for Mbed), and up to
+eight parallel build jobs. Use `--board-revision ORIGINAL`, `--vfo-accel`, `--no-vfo-accel`,
 `--jobs N`, `--build-dir PATH` or `--toolchain-bin PATH` to choose otherwise.
 `--init-deps` downloads only missing pinned CMSIS/LL sources or initializes the
 Mbed submodule. Mbed's configure step can also install its Python requirements.

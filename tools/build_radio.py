@@ -101,7 +101,9 @@ def main(argv=None):
     parser.add_argument('--jobs', type=positive, default=min(8, os.cpu_count() or 1))
     parser.add_argument('--board-revision', choices=('2016_03', 'ORIGINAL'), default='2016_03')
     parser.add_argument('--legacy-i2c', action='store_true', help='use the old CMSIS-LL software I2C driver')
-    parser.add_argument('--vfo-accel', action='store_true', help='enable experimental optical VFO acceleration (default: OFF)')
+    accel = parser.add_mutually_exclusive_group()
+    accel.add_argument('--vfo-accel', dest='vfo_accel', action='store_true', default=None, help='enable optical VFO acceleration (CMSIS default)')
+    accel.add_argument('--no-vfo-accel', dest='vfo_accel', action='store_false', help='disable optical VFO acceleration')
     parser.add_argument('--init-deps', action='store_true', help='download missing pinned CMSIS/LL dependencies or initialize the Mbed submodule')
     parser.add_argument('--flash', action='store_true', help='flash the successfully built/verified image using flash_radio.py')
     parser.add_argument('--yes', action='store_true', help='forward --yes to the flash helper')
@@ -122,6 +124,8 @@ def main(argv=None):
             if selected is None:
                 return 0
             root, commit, native = selected
+        if args.vfo_accel is None:
+            args.vfo_accel = native
         build = (args.build_dir or root/'build'/('cli-cmsis-ll' if native else 'cli-mbed')).expanduser().resolve()
         if build == root or build == Path(build.anchor) or (build/'CMakeLists.txt').is_file():
             raise ValueError('Choose an out-of-source build directory, not a source directory.')

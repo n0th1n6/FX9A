@@ -61,9 +61,10 @@ add_custom_command(TARGET fx9a_boot.elf POST_BUILD
 # Complete native CMSIS/STM32F1 LL radio build. The application BSP has
 # been split by ownership into independent modules; no Mbed or compiled
 # legacy peripheral drivers are linked. The root Mbed build is unchanged.
+option(FX9A_CAT_DIAGNOSTICS "Exclusive CAT TX wire probe: periodic raw 0x55, no parser/DMA" OFF)
 option(FX9A_BUILD_FULL "Build the full radio application without Mbed" ON)
 option(FX9A_ZEPHYR_I2C "Use Zephyr-derived software I2C" ON)
-option(FX9A_VFO_ACCEL "Enable experimental optical VFO encoder acceleration" OFF)
+option(FX9A_VFO_ACCEL "Enable velocity-based optical VFO encoder tuning" ON)
 set(FX9A_BOARD_REVISION "2016_03" CACHE STRING "FX-9A RF filter board revision: 2016_03 or ORIGINAL")
 set_property(CACHE FX9A_BOARD_REVISION PROPERTY STRINGS 2016_03 ORIGINAL)
 if(NOT FX9A_BOARD_REVISION STREQUAL "2016_03" AND NOT FX9A_BOARD_REVISION STREQUAL "ORIGINAL")
@@ -122,6 +123,9 @@ if(FX9A_BUILD_FULL)
     target_compile_definitions(fx9a_full.elf PRIVATE ${FX9A_ST_DEFINES} USE_FULL_LL_DRIVER)
     if(FX9A_ZEPHYR_I2C)
         target_compile_definitions(fx9a_full.elf PRIVATE FX9A_ZEPHYR_I2C=1)
+    endif()
+    if(FX9A_CAT_DIAGNOSTICS)
+        target_compile_definitions(fx9a_full.elf PRIVATE FX9A_CAT_DIAGNOSTICS=1)
     endif()
     if(FX9A_VFO_ACCEL)
         target_compile_definitions(fx9a_full.elf PRIVATE FX9A_VFO_ACCEL=1)

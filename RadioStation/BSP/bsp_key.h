@@ -14,6 +14,7 @@ typedef struct{
   uint8_t val;
 }KEY_AttrDef;
 
+void OpticalTuning_Service(void);
 void key_init();
 bool key_ispress(KEY_AttrDef *rkey);
 void key_clear();

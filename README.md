@@ -27,7 +27,7 @@ Useful build options:
 - `--toolchain-bin /path/to/arm-toolchain/bin`: select the ARM compiler tools.
 - `--jobs 8`: set build parallelism.
 - `--board-revision ORIGINAL`: select the original filter map; default is `2016_03`.
-- `--vfo-accel`: enable experimental VFO acceleration; default is OFF.
+- `--vfo-accel` / `--no-vfo-accel`: enable/disable optical VFO acceleration; default is ON for CMSIS/LL and OFF for Mbed.
 
 An existing build cache for another checkout, generator or compiler is refused.
 Choose a new build directory rather than overwriting that cache. Dependency

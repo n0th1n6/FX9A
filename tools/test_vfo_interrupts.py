@@ -31,6 +31,11 @@ program = r'''
 #include <assert.h>
 #include "bsp_board.h"
 #include "bsp_encoder.h"
+#include "vfo_accel.h"
+#ifdef FX9A_VFO_ACCEL
+static Fx9aVfoAccel optical_accel;
+#endif
+static uint32_t fx9a_ticks_10ms;
 #define frequency_step original_frequency_step
 #include "bsp_frequency.h"
 #undef frequency_step
@@ -84,7 +89,7 @@ static uint32_t frequency_step(uint32_t frequency, int32_t step, uint32_t lower,
 }
 ''' + re.search(r'uint32_t BAUD\[.*?\n};', state, re.S).group() + '\n' + '\n'.join(
     function(vfo, name) for name in ('ContinuousTuning_Enabled', 'VFO_Save', 'Frequency_Set', 'Frequency_Tune')) + '\n' + \
-    function(key, 'optical_frequency_step') + '\n' + '\n'.join(function(key, n) for n in ('optical_apply_step', 'optical_irq', 'EXTI2_IRQHandler', 'EXTI3_IRQHandler')) + '\n' + alignment + r'''
+    (function(key, 'optical_accel_reset') if 'static void optical_accel_reset(' in key else '') + '\n' + function(key, 'optical_frequency_step') + '\n' + '\n'.join(function(key, n) for n in (('optical_apply_step', 'optical_irq', 'EXTI2_IRQHandler', 'EXTI3_IRQHandler', 'OpticalTuning_Service') if native else ('optical_apply_step', 'optical_irq', 'EXTI2_IRQHandler', 'EXTI3_IRQHandler'))) + '\n' + alignment + r'''
 static void dispatch(void) {
     unsigned budget = 8;
     while (EXTI->PR & EXTI->IMR & 12u) {
@@ -94,7 +99,9 @@ static void dispatch(void) {
     }
 }
 static void sample(unsigned phase) { set_phase(phase); dispatch(); }
+static unsigned cycle_ticks = 10;
 static void cycle(bool down) {
+    fx9a_ticks_10ms += cycle_ticks;
     sample(down ? 1u : 2u); sample(0); sample(down ? 2u : 1u); sample(3);
 }
 int main(void) {
@@ -118,6 +125,7 @@ int main(void) {
     /* An edge arriving during the completed step remains pending. */
     next_phase = 2; inject_during_step = true; cycle(false);
     assert(FREQ.val == 705001u && optical_encoder.previous == 2);
+    fx9a_ticks_10ms += 10;
     sample(0); sample(1); sample(3);
     assert(FREQ.val == 705002u);
     /* Complete a cycle while coarse alignment masks interrupts. */
@@ -135,6 +143,48 @@ int main(void) {
     assert(FREQ.val == 705000u && !EXTI->PR);
     ATT.val = 0; cycle(true);
     assert(FREQ.val == 704900u);
+#ifdef FX9A_VFO_ACCEL
+    FREQ.item &= ~TSItem;
+    FREQ.val = 705000u;
+    fx9a_vfo_accel_reset(&optical_accel);
+    cycle_ticks = 1;
+    cycle(false); assert(FREQ.val == 705001u);
+    cycle(false); assert(FREQ.val == 705002u);
+    cycle(false); assert(FREQ.val == 705003u);
+    /* Wait for the physical action's frequency refresh before adding another. */
+    OpticalTuning_Service(); assert(FREQ.val == 705003u);
+    /* Service at most one extra 10 Hz action per tick. */
+    DRMgr.item = 0; OpticalTuning_Service(); assert(FREQ.val == 705004u);
+    DRMgr.item = 0; OpticalTuning_Service(); assert(FREQ.val == 705004u);
+    ++fx9a_ticks_10ms;
+    DRMgr.item = 0; OpticalTuning_Service(); assert(FREQ.val == 705005u);
+    cycle(true); assert(FREQ.val == 705004u);
+    DRMgr.item = 0; OpticalTuning_Service(); assert(FREQ.val == 705004u);
+    cycle(true); cycle(true); assert(FREQ.val == 705002u);
+    sample(0); sample(3); /* Invalid phases discard queued repeats. */
+    ++fx9a_ticks_10ms;
+    DRMgr.item = 0; OpticalTuning_Service(); assert(FREQ.val == 705002u);
+    cycle(true); cycle(true); cycle(true);
+    ATT.val = 1; DRMgr.item = 0; OpticalTuning_Service();
+    ATT.val = 0; ++fx9a_ticks_10ms;
+    DRMgr.item = 0; OpticalTuning_Service(); assert(FREQ.val == 704999u);
+    cycle(true); cycle(true);
+    AIMgr.item = MENUSETItem; DRMgr.item = 0; OpticalTuning_Service();
+    AIMgr.item = 0; ++fx9a_ticks_10ms;
+    DRMgr.item = 0; OpticalTuning_Service(); assert(FREQ.val == 704997u);
+    cycle(true); cycle(true);
+    FREQ.item |= RITItem; DRMgr.item = 0; OpticalTuning_Service();
+    FREQ.item &= ~RITItem; ++fx9a_ticks_10ms;
+    DRMgr.item = 0; OpticalTuning_Service(); assert(FREQ.val == 704995u);
+    cycle(true); cycle(true);
+    FREQ.item |= TSItem; DRMgr.item = 0; OpticalTuning_Service();
+    FREQ.item &= ~TSItem; ++fx9a_ticks_10ms;
+    DRMgr.item = 0; OpticalTuning_Service(); assert(FREQ.val == 704993u);
+    /* Never drain multiple missed ticks in one main-loop pass. */
+    cycle(true); cycle(true);
+    fx9a_ticks_10ms += 10;
+    DRMgr.item = 0; OpticalTuning_Service(); assert(FREQ.val == 704991u);
+#endif
     puts("PASS: optical quadrature directions, bounce, invalid jumps, IRQ retention, lock and TS alignment");
 }
 '''
@@ -149,7 +199,9 @@ with tempfile.TemporaryDirectory(prefix='fx9a-vfo-irq-') as folder:
             (temp / path.name).write_text(text)
     source, binary = temp / 'test.c', temp / 'test'
     source.write_text(program)
-    subprocess.run([os.environ.get('CC', 'cc'), '-std=c11', '-Wall', '-Wextra', '-Werror',
+    for acceleration in (False, True) if native else (False,):
+        subprocess.run([os.environ.get('CC', 'cc'), '-std=c11', '-Wall', '-Wextra', '-Werror',
                     '-Wno-unused-function', '-fsanitize=address,undefined', '-fshort-enums',
-                    '-I' + str(temp), str(source), '-o', str(binary)], check=True)
-    subprocess.run([str(binary)], check=True)
+                    '-I' + str(temp), *(['-DFX9A_VFO_ACCEL=1'] if acceleration else []),
+                    str(source), '-o', str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)

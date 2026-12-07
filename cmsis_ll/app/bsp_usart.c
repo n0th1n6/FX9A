@@ -57,7 +57,9 @@ void dma_init(void)
 void usart_init(void)
 {
   UartBufInit();
+#ifndef FX9A_CAT_DIAGNOSTICS
   dma_init();
+#endif
   LL_APB2_GRP1_EnableClock(LL_APB2_GRP1_PERIPH_USART1 |
                            LL_APB2_GRP1_PERIPH_GPIOA |
                            LL_APB2_GRP1_PERIPH_AFIO);
@@ -70,12 +72,18 @@ void usart_init(void)
 
   USART1->CR1 = USART_CR1_TE | USART_CR1_RE;
   USART1->CR2 = 0u;
+#ifdef FX9A_CAT_DIAGNOSTICS
+  USART1->CR3 = 0u;
+#else
   USART1->CR3 = USART_CR3_DMAT;
+#endif
   LL_USART_SetBaudRate(USART1, 72000000u, 115200u);
   NVIC_SetPriorityGrouping(5u);
   NVIC_SetPriority(USART1_IRQn, NVIC_EncodePriority(5u, 1u, 1u));
   NVIC_EnableIRQ(USART1_IRQn);
+#ifndef FX9A_CAT_DIAGNOSTICS
   USART1->CR1 |= USART_CR1_RXNEIE;
+#endif
   LL_USART_Enable(USART1);
 }
 

@@ -45,6 +45,7 @@ static bool Tune_IsActive(void) { return tuning; }
 static void RF_SwrService(void) {}
 static void Tune_Task(void) {}
 static void key_task(void) {}
+static void OpticalTuning_Service(void) {}
 static void RadioControls_Task(void) {}
 static void board_refresh_manager(void) {}
 static void RadioUI_Refresh(void) {}

@@ -1,0 +1,133 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -72,6 +72,10 @@
+     ${FX9A_BSP_SOURCES}
+     ${FX9A_STDPERIPH_SOURCES}
+ )
++option(FX9A_CAT_DIAGNOSTICS "Exclusive CAT TX wire probe: periodic raw 0x55, no parser/DMA" OFF)
++if(FX9A_CAT_DIAGNOSTICS)
++    target_compile_definitions(fx9a PRIVATE FX9A_CAT_DIAGNOSTICS=1)
++endif()
+ option(FX9A_ENCODER_TRACE "Capture encoder contacts in RAM for ST-Link diagnosis" OFF)
+ option(FX9A_ZEPHYR_I2C "Use Zephyr-derived software I2C" ON)
+ option(FX9A_VFO_ACCEL "Enable experimental optical VFO encoder acceleration" OFF)
+--- a/RadioStation/BSP/radio_cat.c
++++ b/RadioStation/BSP/radio_cat.c
+@@ -1,8 +1,17 @@
+ #include "radio_cat.h"
+ #include "bsp_usart.h"
+ 
++#ifdef FX9A_CAT_DIAGNOSTICS
++#include "cat_probe.h"
++extern volatile uint32_t fx9a_ticks_10ms;
++volatile Fx9aCatProbe fx9a_cat_probe;
++#endif
++
+ void RadioCAT_Task(void)
+ {
++#ifdef FX9A_CAT_DIAGNOSTICS
++  fx9a_cat_probe_poll(&fx9a_cat_probe, fx9a_ticks_10ms);
++#else
+   usart_process_rx_commands();
+   uint8_t size = 0;
+   if (DMA_IsTxComplete())
+@@ -14,4 +23,5 @@
+       UART_DMAStart( size );
+     }
+   }
++#endif
+ }
+--- a/RadioStation/BSP/bsp_usart.c
++++ b/RadioStation/BSP/bsp_usart.c
+@@ -104,7 +104,9 @@
+   
+   UartBufInit();
+   
++#ifndef FX9A_CAT_DIAGNOSTICS
+   dma_init();
++#endif
+ 
+   // Release reset and enable clock
+   USART_DeInit(USART1);
+@@ -156,10 +158,14 @@
+   USART_ClearFlag(USART1, USART_FLAG_TC  | USART_FLAG_RXNE );
+   
+   // Enable UART1 interrupts
++#ifndef FX9A_CAT_DIAGNOSTICS
+   USART_ITConfig(USART1,USART_IT_RXNE,ENABLE);
++#endif
+   
+   //采用DMA方式发送  
+-  USART_DMACmd(USART1,USART_DMAReq_Tx,ENABLE);  
++#ifndef FX9A_CAT_DIAGNOSTICS
++  USART_DMACmd(USART1,USART_DMAReq_Tx,ENABLE);
++#endif
+ 
+   // Enable the UART1
+   USART_Cmd(USART1, ENABLE);
+--- /dev/null
++++ b/RadioStation/BSP/cat_probe.h
+@@ -0,0 +1,63 @@
++#ifndef FX9A_CAT_PROBE_H
++#define FX9A_CAT_PROBE_H
++#include <stdint.h>
++
++/* STM32F103 high-density clock tree, decoded from SWS (actual source),
++ * not SW (requested source). Pass the physical crystal frequency explicitly.
++ * USART1 is on APB2; unlike timers its clock is not doubled by APB division.
++ */
++static inline uint32_t fx9a_cat_pclk2(uint32_t cfgr, uint32_t hse, uint32_t hsi)
++{
++    static const uint8_t ahb_shift[16] = {0,0,0,0,0,0,0,0,1,2,3,4,6,7,8,9};
++    static const uint8_t apb_shift[8] = {0,0,0,0,1,2,3,4};
++    uint32_t source = (cfgr >> 2) & 3u;
++    uint32_t clock;
++    if (source == 0u) clock = hsi;
++    else if (source == 1u) clock = hse;
++    else if (source == 2u) {
++        uint32_t mul = ((cfgr >> 18) & 15u) + 2u;
++        if (mul > 16u) mul = 16u;
++        uint32_t input = (cfgr & (1u << 16)) ?
++            hse / ((cfgr & (1u << 17)) ? 2u : 1u) : hsi / 2u;
++        clock = input * mul;
++    } else return 0u;
++    return clock >> (ahb_shift[(cfgr >> 4) & 15u] + apb_shift[(cfgr >> 11) & 7u]);
++}
++
++#ifdef FX9A_CAT_DIAGNOSTICS
++/* Debugger-visible snapshot. No DMA, parser, printf, waits or RX data reads.
++ * This is an exclusive TX wire test, not a CAT-compatible operating mode.
++ */
++typedef struct {
++    uint32_t last_tick, polls, sent;
++    uint32_t rcc_cr, rcc_cfgr, apb2enr, afio_mapr, gpioa_crh, gpioa_idr;
++    uint32_t usart_sr, brr, cr1, cr2, cr3;
++    uint32_t inferred_pclk2_hz, inferred_baud;
++} Fx9aCatProbe;
++
++static inline void fx9a_cat_probe_poll(volatile Fx9aCatProbe *probe, uint32_t tick)
++{
++    if (tick - probe->last_tick < 50u) return;
++    probe->last_tick = tick;
++    ++probe->polls;
++    probe->rcc_cr = RCC->CR;
++    probe->rcc_cfgr = RCC->CFGR;
++    probe->apb2enr = RCC->APB2ENR;
++    probe->afio_mapr = AFIO->MAPR;
++    probe->gpioa_crh = GPIOA->CRH;
++    probe->gpioa_idr = GPIOA->IDR;
++    probe->usart_sr = USART1->SR;
++    probe->brr = USART1->BRR;
++    probe->cr1 = USART1->CR1;
++    probe->cr2 = USART1->CR2;
++    probe->cr3 = USART1->CR3;
++    probe->inferred_pclk2_hz = fx9a_cat_pclk2(probe->rcc_cfgr, 16000000u, 8000000u);
++    probe->inferred_baud = probe->brr ? probe->inferred_pclk2_hz / probe->brr : 0u;
++    if ((probe->cr1 & (USART_CR1_UE | USART_CR1_TE)) ==
++        (USART_CR1_UE | USART_CR1_TE) && (probe->usart_sr & USART_SR_TXE)) {
++        USART1->DR = 0x55u;
++        ++probe->sent;
++    }
++}
++#endif
++#endif

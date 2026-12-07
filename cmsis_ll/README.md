@@ -170,11 +170,19 @@ on the physical radio yet.
 - **Board revisions:** `-DFX9A_BOARD_REVISION=2016_03` (default) or
   `-DFX9A_BOARD_REVISION=ORIGINAL`. Filter select GPIO maps are table driven
   and have per-band host tests. Confirm the *physical* board revision first.
-- **Optical VFO acceleration (optional):** compile with
-  `-DFX9A_VFO_ACCEL=ON` for velocity-sensitive tuning; OFF is the
-  default. This changes only the main optical VFO rotation and preserves TS
-  as the explicit coarse step. Timing/speed thresholds are provisional and
-  must be checked with the actual encoder.
+- **Optical VFO acceleration:** enabled by default. Every fine-tuning action
+  remains **10 Hz**, regardless of rotation speed. Completed optical cycles
+  more than 30 ms apart add no repeats. Cycles 20-30 ms apart schedule one
+  extra 10 Hz action; two consecutive intervals of 0-10 ms allow up to three
+  queued 10 Hz actions. The main loop services at most one extra action per
+  10 ms tick, after the previous frequency refresh. It never drains a burst
+  in one pass. The queue is capped at three and expires more than 30 ms after
+  the last physical cycle. Reversal, TS changes, invalid phases, lock, menu
+  and RIT/XIT operation clear pending repeats. TS alone retains its explicit
+  fixed 1 kHz step. Use `--no-vfo-accel` or `-DFX9A_VFO_ACCEL=OFF` to disable
+  repeats. Speed thresholds are quantized by the 10 ms clock and require a
+  physical feel check. Host tests cover fixed steps, pacing, cancellation,
+  queue limits, clock wrap and both optical IRQ paths.
 - **DDS:** Integer, rounded 28-bit AD9834 and 32-bit AD9951 FTWs; fixed
   AD9834 12-bit phase conversion. Host tests check reference values.
 - **CAT/EEPROM:** Invalid CAT frames are rejected before parsing, CAT
@@ -226,3 +234,9 @@ https://github.com/n0th1n6/FX9A/releases/tag/v0.1.0
 
 Settings metadata, legacy compatibility and save-failure recovery are described
 in [SETTINGS_AND_CAT.md](../SETTINGS_AND_CAT.md).
+
+## CAT investigation and wire probe
+
+See [CAT investigation](../docs/CAT_INVESTIGATION.md) for the branch comparison,
+read-only register snapshot and opt-in `FX9A_CAT_DIAGNOSTICS` raw TX probe.
+The probe is OFF by default and is an exclusive wire test, not normal CAT.

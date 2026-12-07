@@ -80,6 +80,19 @@ class BuildCLI(unittest.TestCase):
         manifest=json.loads((self.build/'build-manifest.json').read_text())
         self.assertEqual(manifest['firmware'],'cmsis-ll'); self.assertTrue(manifest['vfo_accel'])
 
+    def test_native_acceleration_default_and_opt_out(self):
+        self.assertEqual(self.cli(), 0)
+        self.assertIn('-DFX9A_VFO_ACCEL=ON', self.events[0])
+        self.events.clear()
+        self.assertEqual(self.cli('--no-vfo-accel'), 0)
+        self.assertIn('-DFX9A_VFO_ACCEL=OFF', self.events[0])
+
+    def test_flash_entry_forwards_acceleration_opt_out(self):
+        import flash_radio
+        with patch.object(build_radio, 'main', return_value=0) as build:
+            self.assertEqual(flash_radio.main(['--branch', 'cmsis-ll-port', '--no-vfo-accel']), 0)
+        self.assertIn('--no-vfo-accel', build.call_args.args[0])
+
     def test_mbed_checkout_and_build_only(self):
         import shutil
         shutil.rmtree(self.root/'cmsis_ll'); self.dependencies()
