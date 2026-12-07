@@ -43,7 +43,7 @@ functions = "\n".join(function(board, n) for n in (
     "ContinuousTuning_Enabled", "VFO_Save", "Frequency_Set", "Frequency_Tune", "VFO_Get", "MEM_Get"))
 functions += "\n" + function(cat, "Kenwood_VFOSet")
 functions += "\n" + function(key, "optical_frequency_step")
-functions += "\n" + function(key, "EXTI2_IRQHandler")
+functions += "\n" + function(key, "optical_apply_step")
 program = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -67,22 +67,13 @@ ATT_AttrDef ATT;
 DispRefreshMgr DRMgr;
 AdjustItemMgr AIMgr;
 static bool transmitting;
-static int direction, menu_up, menu_down;
-#define EXTI_Line2 2
-#define SET 1
-#define KEY_23456R1A1BK2A2B_PORT 0
-#define R1B 8
-static int EXTI_GetITStatus(int line) { (void)line; return SET; }
-static void EXTI_ClearITPendingBit(int line) { (void)line; }
-static int GPIO_ReadInputDataBit(int port, int pin) {
-    (void)port; (void)pin; return direction;
-}
+static int menu_up, menu_down;
 static bool RF_IsTx(void) { return transmitting; }
 static struct { uint8_t numOfmenu, null; } MENU;
 static void MENU_SetUp(uint8_t menu) { (void)menu; ++menu_up; }
 static void MENU_SetDown(uint8_t menu) { (void)menu; ++menu_down; }
 ''' + functions + r'''
-static void tick(bool up) { direction = !up; EXTI2_IRQHandler(); }
+static void tick(bool up) { optical_apply_step(up ? 1 : -1); }
 int main(void) {
     const uint32_t minimum = BAUD[0][0], maximum = BAUD[9][2];
     FREQ.item = VFOItem | VFOAItem;
