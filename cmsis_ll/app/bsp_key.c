@@ -55,6 +55,7 @@ static KEY_AttrDef key;
  * event until the main loop has handled it, including during OLED refreshes.
  */
 static KEY_AttrDef pending_key;
+static EncoderState optical_encoder;
 static EncoderState channel_encoder;
 static EncoderState volume_encoder;
 static uint8_t key_scan_divider;
@@ -109,12 +110,12 @@ bool PttPressed;  // PTT控制键是否被按下
 bool PttFinish;   // PTT按下操作是否被执行
 void KEY_EXTI_Config(void)
 {
-  LL_EXTI_ClearFlag_0_31((1u << 2) | (1u << 10) | (1u << 11));
-  /* PD2 is EXTI2; encoder EXTI10/11 remain disabled for polling. */
-  AFIO->EXTICR[0] = (AFIO->EXTICR[0] & ~(0xfu << 8)) | (3u << 8);
-  LL_EXTI_EnableFallingTrig_0_31(1u << 2);
-  LL_EXTI_DisableRisingTrig_0_31(1u << 2);
-  LL_EXTI_EnableIT_0_31(1u << 2);
+  LL_EXTI_ClearFlag_0_31(12u | (1u << 10) | (1u << 11));
+  /* PD2/PD3 use both edges; CH/VOL remain polled. */
+  AFIO->EXTICR[0] = (AFIO->EXTICR[0] & ~(0xffu << 8)) | (0x33u << 8);
+  LL_EXTI_EnableFallingTrig_0_31(12u);
+  LL_EXTI_EnableRisingTrig_0_31(12u);
+  LL_EXTI_EnableIT_0_31(12u);
   LL_EXTI_DisableIT_0_31((1u << 10) | (1u << 11));
 }
 void GPIO_NVIC_Config(void)
@@ -122,6 +123,8 @@ void GPIO_NVIC_Config(void)
   NVIC_SetPriorityGrouping(5u);
   NVIC_SetPriority(EXTI2_IRQn, NVIC_EncodePriority(5u, 0u, 0u));
   NVIC_EnableIRQ(EXTI2_IRQn);
+  NVIC_SetPriority(EXTI3_IRQn, NVIC_EncodePriority(5u, 0u, 0u));
+  NVIC_EnableIRQ(EXTI3_IRQn);
 }
 void key_init()
 {
@@ -164,6 +167,9 @@ void key_init()
   GPIO_InitStructure.Speed = LL_GPIO_SPEED_FREQ_LOW;
   LL_GPIO_Init(PADDLE_PORT, &GPIO_InitStructure);
   encoders_init();
+  uint32_t optical_port = KEY_23456R1A1BK2A2B_PORT->IDR;
+  encoder_init(&optical_encoder, ((optical_port & R1A) ? 2u : 0u) |
+                                 ((optical_port & R1B) ? 1u : 0u));
   KEY_EXTI_Config();
   GPIO_NVIC_Config();
   
@@ -492,22 +498,11 @@ void KEY_SoftwareSet(uint8_t kval, KEY_State state)
 
 // 主编码器，没有防抖
 // R1 - line_2
-void EXTI2_IRQHandler(void)
+static void optical_apply_step(int8_t step)
 {
-  if (((EXTI->PR & EXTI->IMR & (1u << 2)) != 0u) == SET)
+  if (ATT.val || !step) return;
+  if (step > 0)
   {
-    /* Acknowledge this edge before applying tuning/menu changes. A new edge
-     * arriving during that work must remain pending for the next IRQ entry.
-     */
-    LL_EXTI_ClearFlag_0_31(1u << 2);
-    // 锁定状态
-    if ( ATT.val )
-    {
-      return;
-    }
-
-    if (((KEY_23456R1A1BK2A2B_PORT->IDR & (R1B)) != 0u) == 0) // A-下降沿 B-高电平 为正
-    {
       // VFO和MEM模式下，调频旋钮都可用，但在MEM模式下 不记忆
       //if (AIMgr.item > 0)
       {
@@ -644,8 +639,22 @@ void EXTI2_IRQHandler(void)
         }
       }
     }
-  }
 }
+
+static void optical_irq(void)
+{
+  uint32_t pending = EXTI->PR & EXTI->IMR & 12u;
+  if (!pending) return;
+  LL_EXTI_ClearFlag_0_31(pending);
+  uint32_t port = KEY_23456R1A1BK2A2B_PORT->IDR;
+  uint8_t phases = ((port & R1A) ? 2u : 0u) | ((port & R1B) ? 1u : 0u);
+  /* A missed transition makes the entire partial cycle ambiguous. */
+  int8_t step = optical_encoder_update(&optical_encoder, phases);
+  optical_apply_step(step);
+}
+
+void EXTI2_IRQHandler(void) { optical_irq(); }
+void EXTI3_IRQHandler(void) { optical_irq(); }
 
 /* Keep the previous physical direction: CH used B as its interrupt phase,
  * while VOL used A. Reading each port once captures a coherent phase pair. */
