@@ -30,6 +30,7 @@ alignment = (function(vfo, 'Frequency_AlignCoarse') if 'void Frequency_AlignCoar
 program = r'''
 #include <assert.h>
 #include "bsp_board.h"
+#include "bsp_encoder.h"
 #define frequency_step original_frequency_step
 #include "bsp_frequency.h"
 #undef frequency_step
@@ -46,14 +47,22 @@ static struct { uint32_t PR, IMR; } exti_regs;
 #define EXTI (&exti_regs)
 #define EXTI_Line2 4u
 #define KEY_23456R1A1BK2A2B_PORT (&gpio)
+#define R1A 4u
 #define R1B 8u
+static EncoderState optical_encoder;
 #define SET 1
 static bool inject_during_step, inject_during_align;
 static unsigned irq_mask, direction_samples;
+static unsigned next_phase;
+static void set_phase(unsigned phase) {
+    unsigned previous = gpio.IDR;
+    gpio.IDR = ((phase & 2u) ? R1A : 0u) | ((phase & 1u) ? R1B : 0u);
+    EXTI->PR |= previous ^ gpio.IDR;
+}
 static uint32_t __get_PRIMASK(void) { return irq_mask; }
 static void __disable_irq(void) { irq_mask = 1; }
 static void dispatch(void);
-static void inject_edge(void) { EXTI->PR |= 4u; if (!irq_mask) dispatch(); }
+static void inject_edge(void) { set_phase(next_phase); if (!irq_mask) dispatch(); }
 static void __set_PRIMASK(uint32_t mask) {
     if (inject_during_align) { inject_during_align = false; inject_edge(); }
     irq_mask = mask;
@@ -69,44 +78,64 @@ void MENU_SetDown(uint8_t position) { (void)position; }
 static uint32_t frequency_step(uint32_t frequency, int32_t step, uint32_t lower, uint32_t upper) {
     if (inject_during_step) {
         inject_during_step = false;
-        EXTI->PR |= 4u; /* Another edge arrives while the current IRQ is active. */
+        set_phase(next_phase); /* Another edge arrives during IRQ work. */
     }
     return original_frequency_step(frequency, step, lower, upper);
 }
 ''' + re.search(r'uint32_t BAUD\[.*?\n};', state, re.S).group() + '\n' + '\n'.join(
     function(vfo, name) for name in ('ContinuousTuning_Enabled', 'VFO_Save', 'Frequency_Set', 'Frequency_Tune')) + '\n' + \
-    function(key, 'optical_frequency_step') + '\n' + function(key, 'EXTI2_IRQHandler') + '\n' + alignment + r'''
+    function(key, 'optical_frequency_step') + '\n' + '\n'.join(function(key, n) for n in ('optical_apply_step', 'optical_irq', 'EXTI2_IRQHandler', 'EXTI3_IRQHandler')) + '\n' + alignment + r'''
 static void dispatch(void) {
-    unsigned budget = 4;
-    while (EXTI->PR & EXTI->IMR & 4u) { assert(budget--); EXTI2_IRQHandler(); }
+    unsigned budget = 8;
+    while (EXTI->PR & EXTI->IMR & 12u) {
+        assert(budget--);
+        if (EXTI->PR & 4u) EXTI2_IRQHandler();
+        else EXTI3_IRQHandler();
+    }
+}
+static void sample(unsigned phase) { set_phase(phase); dispatch(); }
+static void cycle(bool down) {
+    sample(down ? 1u : 2u); sample(0); sample(down ? 2u : 1u); sample(3);
 }
 int main(void) {
     FREQ.item = VFOItem | VFOAItem;
     FREQ.numOfbaud = 3;
     MENU.null = CONT_TUNE_ON;
-    EXTI->IMR = 4u;
-    for (unsigned down = 0; down < 2; ++down) {
-        gpio.IDR = down ? R1B : 0;
-        FREQ.val = 705000;
-        for (unsigned i = 0; i < 1000; ++i) {
-            inject_during_step = true;
-            EXTI->PR |= 4u; dispatch();
-        }
-        assert(FREQ.val == (down ? 703000u : 707000u));
-    }
-    gpio.IDR = 0;
+    EXTI->IMR = 12u;
+    gpio.IDR = R1A | R1B;
+    encoder_init(&optical_encoder, 3);
+    FREQ.val = 705000;
+    for (unsigned i = 0; i < 1000; ++i) cycle(false);
+    assert(FREQ.val == 706000u);
+    for (unsigned i = 0; i < 1000; ++i) cycle(true);
+    assert(FREQ.val == 705000u);
+    /* Retraced edges and two-bit jumps never emit a reverse count. */
+    sample(2); sample(3); sample(2); sample(0); sample(2); sample(0); sample(1); sample(3);
+    assert(FREQ.val == 705001u);
+    sample(2); sample(1); sample(3);
+    assert(FREQ.val == 705001u);
+    cycle(true); assert(FREQ.val == 705000u);
+    /* An edge arriving during the completed step remains pending. */
+    next_phase = 2; inject_during_step = true; cycle(false);
+    assert(FREQ.val == 705001u && optical_encoder.previous == 2);
+    sample(0); sample(1); sample(3);
+    assert(FREQ.val == 705002u);
+    /* Complete a cycle while coarse alignment masks interrupts. */
+    sample(2); sample(0); sample(1);
     FREQ.item |= TSItem;
     FREQ.val = 705037;
-    inject_during_align = true;
+    next_phase = 3; inject_during_align = true;
     Frequency_AlignCoarse();
     assert(FREQ.val == 705100u && !irq_mask);
     irq_mask = 1; FREQ.val = 705037;
     Frequency_AlignCoarse();
     assert(FREQ.val == 705000u && irq_mask == 1);
     __set_PRIMASK(0);
-    ATT.val = 1; EXTI->PR |= 4u; dispatch();
+    ATT.val = 1; cycle(false);
     assert(FREQ.val == 705000u && !EXTI->PR);
-    puts("PASS: VFO retains edges arriving during IRQ work; TS alignment never exposes a scaled frequency and preserves IRQ state");
+    ATT.val = 0; cycle(true);
+    assert(FREQ.val == 704900u);
+    puts("PASS: optical quadrature directions, bounce, invalid jumps, IRQ retention, lock and TS alignment");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='fx9a-vfo-irq-') as folder:
