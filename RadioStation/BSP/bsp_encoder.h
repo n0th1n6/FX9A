@@ -50,4 +50,16 @@ static inline int8_t encoder_update(EncoderState *encoder, uint8_t phases)
     return step;
 }
 
+/* Optical signals: discard a partial cycle on an ambiguous two-bit jump.
+ * Unlike mechanical common-contact bounce, never assume a missing phase. */
+static inline int8_t optical_encoder_update(EncoderState *encoder, uint8_t phases)
+{
+    phases &= 3u;
+    if ((encoder->previous ^ phases) == 3u) {
+        encoder_init(encoder, phases);
+        return 0;
+    }
+    return encoder_update(encoder, phases);
+}
+
 #endif
