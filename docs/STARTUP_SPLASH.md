@@ -5,10 +5,10 @@ for ON or down for OFF. Save through the existing successful long-press
 power shutdown; removing bench power does not save menu edits. Factory
 reset enables the splash.
 
-The supplied 4G1ZYS logo is fitted, without stretching or cropping, into a
-256×64 black/white canvas. Its square aspect ratio produces a centered
-64×64 logo with black side margins. See [native preview](splash-preview.png).
-Fine photographic detail is necessarily lost at this resolution.
+The splash shows **4G1ZYS** in large black/white block lettering, filling
+all 64 display rows and 250 of the 256 columns, centered horizontally.
+See the [native preview](splash-preview.png). The earlier photographic logo
+has been replaced to make the callsign readable across the full display.
 
 `RadioStation/BSP/splash_bitmap.h` contains the only image data: a 2048-byte
 `static const` array in firmware flash. Rows are left-to-right, top-to-bottom,
@@ -20,13 +20,15 @@ writes are required.
 To replace it, install Pillow in a Python environment and run from the repo:
 
 ```sh
-python3 tools/convert_splash.py '/path/to/logo.png'
+python3 tools/convert_splash.py --callsign
+# Alternatively: python3 tools/convert_splash.py '/path/to/logo.png'
 python3 tools/test_splash.py
 python3 tools/test_settings_cat.py
 python3 tools/build_radio.py
 ```
 
-The converter uses Lanczos aspect-fit resizing and a fixed luminance
+The callsign uses fixed 5×7 glyphs scaled to 250×64 with nearest-neighbor
+resampling, so no installed font is required. Image input uses Lanczos aspect-fit resizing and a fixed luminance
 threshold of 90, without dithering. Commit the generated header and preview;
 Pillow is not required for firmware builds or regression tests.
 
@@ -52,24 +54,24 @@ normal order. No splash delay is added to `board_init` or the main loop.
 Only normal screen refresh is deferred. RF protection, key/power processing,
 CW scheduling, optical tuning, and CAT service continue in the main loop.
 
-The deadline is one second from completion of the bitmap draw/display-on,
+The deadline is five seconds from completion of the bitmap draw/display-on,
 using the independent Cortex-M3 DWT cycle counter at the supported 72 MHz.
 It does not depend on TIM2 starting and never resets the shared counter.
 Unsigned subtraction handles rollover. Expiry is checked each main-loop
 iteration, so normal task latency can extend visibility slightly. If hardware
-initialization itself exceeds one second, expiry occurs on the first loop.
+initialization itself exceeds five seconds, expiry occurs on the first loop.
 OFF performs no bitmap transfer, clock setup, or extra wait.
 
 A front-panel key event, CAT parser invocation, or TX transition dismisses
 it early, restoring the normal screen scaffolding and requesting a complete
-refresh. This prioritizes operating controls and shutdown over the logo.
+refresh. This prioritizes operating controls and shutdown over the splash.
 RF initialization and interlock policy are unchanged.
 
 ## Validation
 
 `tools/test_splash.py` executes the production renderer/deadline with a mock
 clock and OLED, checking every output pixel, window bounds, OFF fast path,
-all reserved values, one-second expiry, rollover, and cancellation. It also
+all reserved values, five-second expiry, rollover, and cancellation. It also
 checks startup ordering and service integration on either branch.
 `tools/test_settings_cat.py` uses production state/persistence code with a
 mock EEPROM to check ON/OFF save/reload, read-only legacy loading, factory

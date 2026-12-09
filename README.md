@@ -88,8 +88,8 @@ Run helper regressions with `python3 tools/test_build_radio.py` and
 
 ### Configurable startup splash
 
-Both branches display the supplied 4G1ZYS logo during startup. The final
+Both branches display full-height 4G1ZYS lettering during startup. The final
 system-menu item, **SPLASH ON/OFF**, defaults ON and uses the existing
-shutdown-save mechanism. ON shows the logo for one second while hardware
+shutdown-save mechanism. ON shows the callsign for five seconds while hardware
 initialization continues; OFF adds no splash wait. See
 [bitmap replacement, EEPROM compatibility, and tests](docs/STARTUP_SPLASH.md).

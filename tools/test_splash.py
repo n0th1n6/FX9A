@@ -53,12 +53,13 @@ int main(void) {
  }
  MENU.null1=SPLASH_ON; splash_test_cycles=0xfffffff0u;
  Splash_Begin(); assert(Splash_Active() && bytes==8192 && on==1);
- splash_test_cycles+=71999999u; Splash_Poll(); assert(Splash_Active() && !clears);
+ splash_test_cycles+=72000000u; Splash_Poll(); assert(Splash_Active() && !clears);
+ splash_test_cycles+=287999999u; Splash_Poll(); assert(Splash_Active() && !clears);
  ++splash_test_cycles; Splash_Poll();
  assert(!Splash_Active() && clears==1 && scaffolds==1 && DRMgr.item==ALLItem);
  Splash_Cancel(); assert(clears==1);
  bytes=0; Splash_Begin(); Splash_Cancel(); assert(!Splash_Active() && clears==2);
- puts("PASS: splash OFF fast path, defaults, exact pixel stream, one-second deadline, rollover, cancellation");
+ puts("PASS: splash OFF fast path, defaults, exact pixel stream, five-second deadline, rollover, cancellation");
 }
 ''')
     subprocess.run([os.environ.get('CC', 'cc'), '-std=c11', '-Wall', '-Wextra', '-Werror',

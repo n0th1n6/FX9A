@@ -4,14 +4,36 @@ import argparse
 from pathlib import Path
 from PIL import Image, ImageOps
 p = argparse.ArgumentParser(description=__doc__)
-p.add_argument('source', type=Path)
+p.add_argument('source', type=Path, nargs='?')
+p.add_argument('--callsign', action='store_true', help='generate full-height 4G1ZYS block lettering')
 p.add_argument('--header', type=Path, default=Path('RadioStation/BSP/splash_bitmap.h'))
 p.add_argument('--preview', type=Path, default=Path('docs/splash-preview.png'))
 a = p.parse_args()
-# Preserve the whole logo and its aspect ratio; center on the native canvas.
-image = ImageOps.contain(Image.open(a.source).convert('L'), (256, 64), Image.Resampling.LANCZOS)
-image = image.point(lambda value: 255 if value >= 90 else 0).convert('1')
 canvas = Image.new('1', (256, 64))
+if a.callsign:
+    if a.source:
+        p.error('choose a source image or --callsign')
+    # Fixed 5x7 glyphs keep the asset reproducible without system fonts.
+    glyphs = {
+        '4': ('10010','10010','10010','11111','00010','00010','00010'),
+        'G': ('01111','10000','10000','10111','10001','10001','01111'),
+        '1': ('00100','01100','00100','00100','00100','00100','01110'),
+        'Z': ('11111','00001','00010','00100','01000','10000','11111'),
+        'Y': ('10001','10001','01010','00100','00100','00100','00100'),
+        'S': ('01111','10000','10000','01110','00001','00001','11110'),
+    }
+    image = Image.new('1', (35, 7))
+    for index, char in enumerate('4G1ZYS'):
+        for y, row in enumerate(glyphs[char]):
+            for x, value in enumerate(row):
+                image.putpixel((index*6+x, y), 255 if value == '1' else 0)
+    image = image.resize((250, 64), Image.Resampling.NEAREST)
+else:
+    if not a.source:
+        p.error('provide a source image or --callsign')
+    # Preserve the whole logo and its aspect ratio; center on the native canvas.
+    image = ImageOps.contain(Image.open(a.source).convert('L'), (256, 64), Image.Resampling.LANCZOS)
+    image = image.point(lambda value: 255 if value >= 90 else 0).convert('1')
 canvas.paste(image, ((256-image.width)//2, (64-image.height)//2))
 data = canvas.tobytes()  # row-major, MSB is leftmost pixel
 assert len(data) == 2048

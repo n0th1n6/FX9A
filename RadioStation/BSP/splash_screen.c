@@ -59,6 +59,6 @@ void Splash_Cancel(void)
 void Splash_Poll(void)
 {
     /* Unsigned subtraction handles the 32-bit cycle counter rollover. */
-    if (active && (uint32_t)(cycles() - started) >= 72000000u)
+    if (active && (uint32_t)(cycles() - started) >= 360000000u)
         Splash_Cancel();
 }
