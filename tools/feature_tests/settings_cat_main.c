@@ -3,8 +3,11 @@
 #include "bsp_board.h"
 #include "radio_state.h"
 #include "settings_store.h"
+#include "splash_screen.h"
+void Splash_Cancel(void) {}
 #include "bsp_kenwood.h"
 #include "bsp_key.h"
+#include "bsp_24lc16.h"
 uint32_t Get_DDSLO(uint32_t frequency);
 uint32_t Get_DDSBFO(void);
 static uint8_t ee[2048];
@@ -67,6 +70,17 @@ int main(void) {
     memset(ee, 0xff, sizeof ee);
     int before = writes; LOAD();
     assert(writes == before && VOL.val == 2); /* First boot is read-only. */
+    assert(MENU.null1 == SPLASH_ON);
+    /* Legacy reserved patterns must default ON without EEPROM writes. */
+    VOL.val = 37; assert(RadioState_Save());
+    for (unsigned legacy=0; legacy<3; ++legacy) {
+        unsigned value = legacy == 0 ? 0 : legacy == 1 ? 0xffff : 0xa5a5;
+        ee[E2P_ADDR_MENU+18] = value; ee[E2P_ADDR_MENU+19] = value>>8;
+        before=writes; LOAD(); assert(writes==before && MENU.null1==value);
+        assert(MENU.null1 != SPLASH_OFF);
+    }
+    MENU.null1=SPLASH_OFF; assert(RadioState_Save()); LOAD(); assert(MENU.null1==SPLASH_OFF);
+    MENU.null1=SPLASH_ON; assert(RadioState_Save()); LOAD(); assert(MENU.null1==SPLASH_ON);
     VOL.val = 37; assert(RadioState_Save()); assert(Settings_Load() == SETTINGS_LEGACY);
     VOL.val = 0; LOAD(); assert(VOL.val == 37);
     before = writes; operations = 0;
@@ -113,7 +127,7 @@ int main(void) {
     VOL.val = 51; corrupt_write = true;
     assert(RadioState_Save()); corrupt_write = false;
     memcpy(ee, baseline, sizeof ee); LOAD();
-    RESET(); assert(Settings_Load() == SETTINGS_LEGACY && VOL.val == 2);
+    RESET(); assert(MENU.null1==SPLASH_ON); assert(Settings_Load() == SETTINGS_LEGACY && VOL.val == 2);
     memcpy(ee, baseline, sizeof ee); LOAD();
     display_off = power_removed = save_error = false;
     /* Calibration region stays byte-for-byte intact. */

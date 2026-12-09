@@ -6,6 +6,7 @@
 #include "bsp_24lc16.h"
 #include "settings_validation.h"
 #include "settings_store.h"
+#include "splash_screen.h"
 
 #define BFO_DEFAULT_VAL 8999570
 
@@ -64,6 +65,7 @@ static bool settings_write_allowed = true;
 static void defaults_in_ram(void)
 {
   memset(&MENU, 0, sizeof MENU);
+  MENU.null1 = SPLASH_ON;
   FIL.func = W; ATT.val = 0;
     
     MENU.rxUsbOffset = 0;

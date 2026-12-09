@@ -1,0 +1,64 @@
+#include "bsp_board.h"
+#include "bsp_oled_api.h"
+#include "splash_screen.h"
+#include "splash_bitmap.h"
+
+/* DWT is independent of TIM2, which starts after board_init. Preserve its
+ * counter and other users' configuration. 72 MHz is common to both ports. */
+#ifndef FX9A_SPLASH_TEST
+#define REG32(a) (*(volatile uint32_t *)(a))
+static void clock_enable(void)
+{
+    REG32(0xe000edfcUL) |= 1u << 24;
+    REG32(0xe0001000UL) |= 1u;
+}
+static uint32_t cycles(void) { return REG32(0xe0001004UL); }
+#else
+extern uint32_t splash_test_cycles;
+static void clock_enable(void) {}
+static uint32_t cycles(void) { return splash_test_cycles; }
+#endif
+static bool active;
+static uint32_t started;
+
+bool Splash_Enabled(void) { return MENU.null1 != SPLASH_OFF; }
+bool Splash_Active(void) { return active; }
+
+void Splash_Begin(void)
+{
+    active = false;
+    if (!Splash_Enabled()) return;
+    clock_enable();
+    Set_Column_Address(Shift, Shift + 63u);
+    Set_Row_Address(0, 63);
+    Set_Write_RAM();
+    /* SSD1322 consumes two 4-bit pixels per byte, high nibble first.
+     * Expand directly from flash; no framebuffer or EEPROM image. */
+    for (unsigned i = 0; i < sizeof splash_bitmap; ++i) {
+        uint8_t bits = splash_bitmap[i];
+        for (unsigned pair = 0; pair < 4; ++pair) {
+            spi_write_data(((bits & 0x80u) ? 0xf0u : 0u) |
+                           ((bits & 0x40u) ? 0x0fu : 0u));
+            bits <<= 2;
+        }
+    }
+    oled_display_on();
+    started = cycles();
+    active = true;
+}
+
+void Splash_Cancel(void)
+{
+    if (!active) return;
+    active = false;
+    oled_set_screen(0);
+    oled_init_disp();
+    DRMgr.item |= ALLItem;
+}
+
+void Splash_Poll(void)
+{
+    /* Unsigned subtraction handles the 32-bit cycle counter rollover. */
+    if (active && (uint32_t)(cycles() - started) >= 72000000u)
+        Splash_Cancel();
+}

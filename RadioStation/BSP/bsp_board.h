@@ -22,7 +22,8 @@
 #define CONT_TUNE_OFF 0xc0u
 #define RX_ALIGNMENT_LIMIT 1000
 #define RX_ALIGNMENT_MAGIC 0x31584252u
-#define SIZE_OF_MENU 33         //BG6RDF 这个歌值是菜单数量+呼号字符数数量
+#define SPLASH_MENU 33
+#define SIZE_OF_MENU 34         //BG6RDF 这个歌值是菜单数量+呼号字符数数量
 
 #define UPPER_OF_RIT 9990       //取值范围参照Kenwood控制指令     BG6RDF
 #define LOWER_OF_RIT -9990
@@ -168,7 +169,7 @@ typedef struct{
   uint8_t dutyOfbuzzer; // 0-29         侧音音量
   uint16_t freqOfbuzzer; // 500-1000Hz
   
-  uint16_t null1;
+  uint16_t null1; /* Splash setting: 0x5300 OFF, 0x5301 ON; others ON. */
   uint32_t rbfo;
 //  uint32_t tbfo;
 //  uint32_t usbbfo;

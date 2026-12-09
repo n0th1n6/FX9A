@@ -1,4 +1,5 @@
 #include "bsp_board.h"
+#include "splash_screen.h"
 #include "radio_ui.h"
 #include "radio_board_io.h"
 #include "radio_rf.h"
@@ -158,6 +159,7 @@ static void Tune_ResultExpire(void)
 
 void board_refresh_manager()
 {
+  if (Splash_Active()) return;
   Tune_ResultExpire();
   uint8_t grid = 0;
   

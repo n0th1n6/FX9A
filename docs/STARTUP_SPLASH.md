@@ -1,0 +1,79 @@
+# Startup splash (both firmware branches)
+
+The final system-menu item is **SPLASH ON/OFF**. Turn the VFO encoder up
+for ON or down for OFF. Save through the existing successful long-press
+power shutdown; removing bench power does not save menu edits. Factory
+reset enables the splash.
+
+The supplied 4G1ZYS logo is fitted, without stretching or cropping, into a
+256×64 black/white canvas. Its square aspect ratio produces a centered
+64×64 logo with black side margins. See [native preview](splash-preview.png).
+Fine photographic detail is necessarily lost at this resolution.
+
+`RadioStation/BSP/splash_bitmap.h` contains the only image data: a 2048-byte
+`static const` array in firmware flash. Rows are left-to-right, top-to-bottom,
+MSB first, one bit per pixel. The renderer streams each bit as SSD1322
+4-bit black (0) or white (15), using the existing 0x1c column offset and
+0..63 row window. No framebuffer, heap allocation, EEPROM image, or image
+writes are required.
+
+To replace it, install Pillow in a Python environment and run from the repo:
+
+```sh
+python3 tools/convert_splash.py '/path/to/logo.png'
+python3 tools/test_splash.py
+python3 tools/test_settings_cat.py
+python3 tools/build_radio.py
+```
+
+The converter uses Lanczos aspect-fit resizing and a fixed luminance
+threshold of 90, without dithering. Commit the generated header and preview;
+Pillow is not required for firmware builds or regression tests.
+
+## EEPROM compatibility
+
+The existing packed 44-byte `MENU_AttrDef` remains unchanged. Only its
+previously unused `uint16_t null1` at menu offset 18 (EEPROM 1042..1043)
+is assigned: little-endian `0x5300` means OFF; `0x5301` means ON. All other
+values, including zero and erased `0xffff`, mean ON. The load path does not
+rewrite old settings merely to configure this option. Existing save logic
+persists the field with the menu record; other fields, memory records,
+calibration, and the legacy validity marker retain their offsets. Older
+firmware in these branches leaves this reserved field untouched on normal
+save; an older firmware factory reset can clear it, which again means ON.
+A compile-time assertion pins its offset as well as the existing record ABI.
+
+## Startup and safety
+
+Power hold, mute, EEPROM loading, key initialization, and the factory-reset
+key check precede splash selection. It begins immediately after OLED setup,
+then ADC, filters, PWM/keyer, DDS, UART, and RX initialization continue in
+normal order. No splash delay is added to `board_init` or the main loop.
+Only normal screen refresh is deferred. RF protection, key/power processing,
+CW scheduling, optical tuning, and CAT service continue in the main loop.
+
+The deadline is one second from completion of the bitmap draw/display-on,
+using the independent Cortex-M3 DWT cycle counter at the supported 72 MHz.
+It does not depend on TIM2 starting and never resets the shared counter.
+Unsigned subtraction handles rollover. Expiry is checked each main-loop
+iteration, so normal task latency can extend visibility slightly. If hardware
+initialization itself exceeds one second, expiry occurs on the first loop.
+OFF performs no bitmap transfer, clock setup, or extra wait.
+
+A front-panel key event, CAT parser invocation, or TX transition dismisses
+it early, restoring the normal screen scaffolding and requesting a complete
+refresh. This prioritizes operating controls and shutdown over the logo.
+RF initialization and interlock policy are unchanged.
+
+## Validation
+
+`tools/test_splash.py` executes the production renderer/deadline with a mock
+clock and OLED, checking every output pixel, window bounds, OFF fast path,
+all reserved values, one-second expiry, rollover, and cancellation. It also
+checks startup ordering and service integration on either branch.
+`tools/test_settings_cat.py` uses production state/persistence code with a
+mock EEPROM to check ON/OFF save/reload, read-only legacy loading, factory
+reset, preserved calibration, save retries, shutdown, and CAT/RF interlocks.
+Both run in CI. Hardware power-cycle persistence, OLED appearance/orientation,
+measured startup timing, RF/audio, CAT wiring and shutdown still require
+physical validation; a host test or linked build does not establish those.

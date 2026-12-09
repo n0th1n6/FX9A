@@ -2,6 +2,7 @@
  * Extracted from bsp_board.c, with unchanged control logic and key handling.
  */
 #include "bsp_board.h"
+#include "splash_screen.h"
 #include "tune_logic.h"
 #include "tuning_policy.h"
 #include "meter_cal.h"
@@ -145,6 +146,9 @@ void MENU_SetUp(uint8_t pos)
     if (MENU.cwnloOffset>MAX_CWN_LO_OFFSET)
       MENU.cwnloOffset=MAX_CWN_LO_OFFSET;
     break;
+  case SPLASH_MENU:
+    MENU.null1 = SPLASH_ON;
+    break;
   case CONT_TUNE_MENU:
     MENU.null = CONT_TUNE_ON;
     break;
@@ -280,6 +284,9 @@ void MENU_SetDown(uint8_t pos)
     if (MENU.cwnloOffset<(-MAX_CWN_LO_OFFSET))
       MENU.cwnloOffset=-MAX_CWN_LO_OFFSET;
     break;
+  case SPLASH_MENU:
+    MENU.null1 = SPLASH_OFF;
+    break;
   case CONT_TUNE_MENU:
     MENU.null = CONT_TUNE_OFF;
     break;
@@ -391,6 +398,7 @@ void key_task()
   
   if ( key_ispress( &key ) )
   {
+    Splash_Cancel();
     switch(key.val)
     {
     case 1:   // K1:  电源开关机按键

@@ -1,4 +1,5 @@
 #include "bsp_oled_api.h"
+#include "splash_screen.h"
 #include "meter_cal.h"
 #include "zk.h"
 #include "bsp_pwm.h"
@@ -1657,6 +1658,7 @@ void oled_arrows_set_1608(uint8_t position)
 
 void oled_menu_arrows_set(uint8_t position)
 {
+  if (position == SPLASH_MENU) { arrows_pos = position; return; }
   if (position >= METER_CAL_FIRST) {
     arrows_pos = position;
     return;
@@ -1716,7 +1718,7 @@ void oled_menu_set(uint8_t position)
     };
     char number[] = "ADC: 0000   ";
     uint8_t index = position - METER_CAL_FIRST;
-    if (menu_pos < METER_CAL_FIRST)
+    if (menu_pos < METER_CAL_FIRST || menu_pos > METER_CAL_LAST)
       oled_set_screen(0x00);
     Show_String0705(5, 4, "METER CALIBRATION");
     Show_String0705(5, 20, names[index]);
@@ -1727,6 +1729,15 @@ void oled_menu_set(uint8_t position)
     number[8] = '0' + value % 10u;
     Show_String0705(5, 36, number);
     Show_String0705(5, 52, "VFO / TS:STEP");
+    menu_pos = position;
+    return;
+  }
+  if (position == SPLASH_MENU)
+  {
+    if (menu_pos != SPLASH_MENU) oled_set_screen(0x00);
+    Show_String0705(5, 4, "STARTUP SPLASH");
+    Show_String0705(5, 24, Splash_Enabled() ? "SPLASH ON " : "SPLASH OFF");
+    Show_String0705(5, 52, "VFO: ON / OFF");
     menu_pos = position;
     return;
   }

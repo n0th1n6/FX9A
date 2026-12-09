@@ -3,6 +3,7 @@
  * Display notifications run in the main loop; RF_SwrSampleISR does no OLED work.
  */
 #include "bsp_board.h"
+#include "splash_screen.h"
 #include "radio_rf.h"
 #include "radio_ui.h"
 #include "radio_synth.h"
@@ -240,6 +241,7 @@ void RF_ToRx(void)
 
 void RF_ToTx(void)
 {
+  Splash_Cancel();
   if (RfIsTx || hswr_timeout || swr_trip_pending) return;
   /* RfIsTx informs LO/BFO calculation, NOT the physical PA gate. */
   RfIsTx = true;

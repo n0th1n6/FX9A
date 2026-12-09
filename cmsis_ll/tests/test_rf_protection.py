@@ -66,6 +66,7 @@ enum { NONE, SYNTH, SETTLE, GATE, MICROPHONE, CARRIER };
 static unsigned injection;
 void RF_SwrSampleISR(void);
 void RF_SwrService(void);
+static void Splash_Cancel(void) {}
 void RF_ToTx(void);
 void RF_ToRx(void);
 void Tune_Stop(void);

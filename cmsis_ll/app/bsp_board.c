@@ -1,4 +1,5 @@
 #include "bsp_board.h"
+#include "splash_screen.h"
 #include "tune_logic.h"
 #include "tuning_policy.h"
 #include "meter_cal.h"
@@ -212,6 +213,7 @@ void board_init()
     ResetToDefault();
 
   oled_init();
+  Splash_Begin();
   adc_init();
   baud_init();
   pwm_init();           //设置PWM，用于侧音
@@ -299,6 +301,7 @@ void board_init()
 
 void board_task()
 {
+  Splash_Poll();
   RF_SwrService();
   Tune_Task();
   key_task();

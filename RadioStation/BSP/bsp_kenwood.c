@@ -3,6 +3,7 @@
 */
 
 #include "bsp_kenwood.h"
+#include "splash_screen.h"
 #include "bsp_usart.h"
 #include "bsp_oled_api.h"
 #include "bsp_iambic_keyer.h"
@@ -656,6 +657,7 @@ volatile uint32_t CatMalformedCount;
 
 void Kenwood_CmdParser(uint8_t *pBuf, uint8_t len)
 {
+  Splash_Cancel();
   if (!fx9a_cat_valid_frame(pBuf, len)) {
     ++CatMalformedCount;
     UartTx((uint8_t *)"?;", 2);

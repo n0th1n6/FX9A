@@ -42,6 +42,7 @@ static struct { unsigned cwMode; } MENU;
 static bool tuning;
 static unsigned calls, manual, automatic;
 static bool Tune_IsActive(void) { return tuning; }
+static void Splash_Poll(void) {}
 static void RF_SwrService(void) {}
 static void Tune_Task(void) {}
 static void key_task(void) {}
