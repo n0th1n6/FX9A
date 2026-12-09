@@ -2,10 +2,11 @@
 """Convert a logo to the FX-9A 256x64 monochrome flash asset (requires Pillow)."""
 import argparse
 from pathlib import Path
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageFont, ImageDraw
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('source', type=Path, nargs='?')
-p.add_argument('--callsign', action='store_true', help='generate full-height 4G1ZYS block lettering')
+p.add_argument('--callsign', action='store_true', help='generate full-height 4G1ZYS lettering')
+p.add_argument('--font', type=Path, help='TrueType/OpenType font for --callsign')
 p.add_argument('--header', type=Path, default=Path('RadioStation/BSP/splash_bitmap.h'))
 p.add_argument('--preview', type=Path, default=Path('docs/splash-preview.png'))
 a = p.parse_args()
@@ -13,21 +14,15 @@ canvas = Image.new('1', (256, 64))
 if a.callsign:
     if a.source:
         p.error('choose a source image or --callsign')
-    # Fixed 5x7 glyphs keep the asset reproducible without system fonts.
-    glyphs = {
-        '4': ('10010','10010','10010','11111','00010','00010','00010'),
-        'G': ('01111','10000','10000','10111','10001','10001','01111'),
-        '1': ('00100','01100','00100','00100','00100','00100','01110'),
-        'Z': ('11111','00001','00010','00100','01000','10000','11111'),
-        'Y': ('10001','10001','01010','00100','00100','00100','00100'),
-        'S': ('01111','10000','10000','01110','00001','00001','11110'),
-    }
-    image = Image.new('1', (35, 7))
-    for index, char in enumerate('4G1ZYS'):
-        for y, row in enumerate(glyphs[char]):
-            for x, value in enumerate(row):
-                image.putpixel((index*6+x, y), 255 if value == '1' else 0)
-    image = image.resize((250, 64), Image.Resampling.NEAREST)
+    if not a.font:
+        p.error('--callsign requires --font /path/to/font.ttf')
+    font = ImageFont.truetype(str(a.font), 256)
+    bounds = font.getbbox('4G1ZYS')
+    image = Image.new('L', (bounds[2]-bounds[0], bounds[3]-bounds[1]))
+    ImageDraw.Draw(image).text((-bounds[0], -bounds[1]), '4G1ZYS', font=font, fill=255)
+    image = image.crop(image.getbbox()).resize((250, 64), Image.Resampling.LANCZOS)
+    image = image.point(lambda value: 255 if value >= 128 else 0).convert('1')
+
 else:
     if not a.source:
         p.error('provide a source image or --callsign')

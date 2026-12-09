@@ -1,3 +1,4 @@
+#include "startup_power.h"
 #include "bsp_key.h"
 #include "ll_pins.h"
 #include "vfo_accel.h"
@@ -212,12 +213,14 @@ void key_init()
   }
 }
 
+static Fx9aStartupPower startup_power;
+
 uint8_t key_read()
 {
   uint16_t port;
   
   port = (KEY_1_PORT->IDR);
-  if( !(port & K1) )
+  if (fx9a_power_key_pressed(&startup_power, !(port & K1)))
   {
     return 1;
   }

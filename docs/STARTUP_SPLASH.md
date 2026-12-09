@@ -5,7 +5,7 @@ for ON or down for OFF. Save through the existing successful long-press
 power shutdown; removing bench power does not save menu edits. Factory
 reset enables the splash.
 
-The splash shows **4G1ZYS** in large black/white block lettering, filling
+The splash shows **4G1ZYS** in smooth Arial Narrow Bold black/white lettering, filling
 all 64 display rows and 250 of the 256 columns, centered horizontally.
 See the [native preview](splash-preview.png). The earlier photographic logo
 has been replaced to make the callsign readable across the full display.
@@ -20,15 +20,17 @@ writes are required.
 To replace it, install Pillow in a Python environment and run from the repo:
 
 ```sh
-python3 tools/convert_splash.py --callsign
+python3 tools/convert_splash.py --callsign --font '/System/Library/Fonts/Supplemental/Arial Narrow Bold.ttf'
 # Alternatively: python3 tools/convert_splash.py '/path/to/logo.png'
 python3 tools/test_splash.py
 python3 tools/test_settings_cat.py
 python3 tools/build_radio.py
 ```
 
-The callsign uses fixed 5×7 glyphs scaled to 250×64 with nearest-neighbor
-resampling, so no installed font is required. Image input uses Lanczos aspect-fit resizing and a fixed luminance
+The callsign is rendered from Arial Narrow Bold at high resolution, cropped,
+then scaled to 250×64 with Lanczos resampling and thresholded at 128. The
+font is needed only when regenerating the bitmap; it is not bundled or
+linked into firmware. Image input uses Lanczos aspect-fit resizing and a fixed luminance
 threshold of 90, without dithering. Commit the generated header and preview;
 Pillow is not required for firmware builds or regression tests.
 
@@ -62,6 +64,10 @@ iteration, so normal task latency can extend visibility slightly. If hardware
 initialization itself exceeds five seconds, expiry occurs on the first loop.
 OFF performs no bitmap transfer, clock setup, or extra wait.
 
+The power key must first be released for eight scans (40 ms) after reset
+before it can generate a power-button event; the initial power-on hold is
+ignored. This prevents an unintended early splash dismissal and shutdown.
+
 A front-panel key event, CAT parser invocation, or TX transition dismisses
 it early, restoring the normal screen scaffolding and requesting a complete
 refresh. This prioritizes operating controls and shutdown over the splash.
@@ -76,6 +82,7 @@ checks startup ordering and service integration on either branch.
 `tools/test_settings_cat.py` uses production state/persistence code with a
 mock EEPROM to check ON/OFF save/reload, read-only legacy loading, factory
 reset, preserved calibration, save retries, shutdown, and CAT/RF interlocks.
-Both run in CI. Hardware power-cycle persistence, OLED appearance/orientation,
+`tools/test_startup_power.py` checks held-at-reset rejection, release
+debouncing, re-press behavior, and reset. All three run in CI. Hardware power-cycle persistence, OLED appearance/orientation,
 measured startup timing, RF/audio, CAT wiring and shutdown still require
 physical validation; a host test or linked build does not establish those.
