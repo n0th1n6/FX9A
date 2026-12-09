@@ -37,10 +37,13 @@ block reads, failure propagation, parser fuzzing and RF/TUNE interlocks.
 RF behavior, synthesizer settling, real CAT clients and EEPROM timing still need
 connected-radio checks. No hardware flash is part of these changes.
 
-## Startup splash setting
+## Startup splash settings
 
-`MENU.null1` (menu offset 18, EEPROM 1042..1043) now stores the startup
-splash preference: `0x5300` OFF, `0x5301` ON, all other values default ON.
-The 44-byte record and all existing offsets are preserved. Factory reset
-sets ON; normal menu edits persist on successful power-button shutdown.
-The bitmap resides only in firmware flash. See [startup splash](docs/STARTUP_SPLASH.md).
+The existing reserved `MENU.null1` (offset 18, EEPROM 1042..1043) stores the
+splash signature and enabled state. Reserved `MENU.null2` (offset 28,
+EEPROM 1052..1055) packs six base-37 splash characters. The 44-byte record
+and all other offsets remain unchanged. Legacy settings retain ON/OFF and
+use default `4G1ZYS` text; configured text uses signatures `0x5400` (OFF)
+and `0x5401` (ON). Changes persist on successful power-button shutdown.
+The splash text is independent of the CW callsign. Font glyphs reside only
+in flash. See [startup splash details](docs/STARTUP_SPLASH.md).

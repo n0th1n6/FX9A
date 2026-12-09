@@ -1,88 +1,108 @@
-# Startup splash (both firmware branches)
+# Configurable startup splash (both branches)
 
-The final system-menu item is **SPLASH ON/OFF**. Turn the VFO encoder up
-for ON or down for OFF. Save through the existing successful long-press
-power shutdown; removing bench power does not save menu edits. Factory
-reset enables the splash.
+Long-press **BAND** while receiving to open the system menu. Use the **CH**
+encoder to select an item and the main **VFO** knob to edit it.
 
-The splash shows **4G1ZYS** in smooth Arial Narrow Bold black/white lettering, filling
-all 64 display rows and 250 of the 256 columns, centered horizontally.
-See the [native preview](splash-preview.png). The earlier photographic logo
-has been replaced to make the callsign readable across the full display.
+- **SPLASH ON/OFF** enables or disables the startup display.
+- The following six **SPLASH TEXT** positions edit a separate splash callsign.
+  CH selects a character; VFO cycles space, A–Z, and 0–9 in either direction.
+  Short-press **TS/RIT** to replace the selected character with a space.
+- Short-press **BAND** to exit. Save through the existing successful long-press
+  power shutdown. Removing bench power does not save edits.
 
-`RadioStation/BSP/splash_bitmap.h` contains the only image data: a 2048-byte
-`static const` array in firmware flash. Rows are left-to-right, top-to-bottom,
-MSB first, one bit per pixel. The renderer streams each bit as SSD1322
-4-bit black (0) or white (15), using the existing 0x1c column offset and
-0..63 row window. No framebuffer, heap allocation, EEPROM image, or image
-writes are required.
+The default text is `4G1ZYS`. Text can contain up to six uppercase letters,
+digits, or spaces. Trailing spaces are omitted when centering the display;
+internal spaces are preserved. Six spaces produce a blank splash. This field
+is independent of the existing ten-character CW/CQ callsign.
 
-To replace it, install Pillow in a Python environment and run from the repo:
+## Rendering and margins
+
+The text uses smooth **Arial Narrow Bold** monochrome glyphs. Each glyph fits
+inside a 32×48 cell, with four pixels between cells. At six characters, the
+212-pixel text area has 22-pixel side margins; fewer characters are centered
+with larger margins. Eight blank rows at both top and bottom keep the text
+away from the bezel. See the [default preview](splash-preview.png).
+
+`RadioStation/BSP/splash_font.h` stores 37 glyphs as a 7,104-byte constant
+1-bit atlas in firmware flash (row-major, MSB first). `splash_render.h`
+positions glyphs; `splash_screen.c` streams black/white pixels in the SSD1322's
+native two-pixel-per-byte format using the existing 0x1c column offset. Only
+seven text bytes are needed on the stack; no framebuffer or heap is used.
+Only text and enable/disable settings go into EEPROM, never glyph images.
+
+To regenerate the atlas and preview, install Pillow and run:
 
 ```sh
-python3 tools/convert_splash.py --callsign --font '/System/Library/Fonts/Supplemental/Arial Narrow Bold.ttf'
-# Alternatively: python3 tools/convert_splash.py '/path/to/logo.png'
+python3 tools/generate_splash_font.py --font '/System/Library/Fonts/Supplemental/Arial Narrow Bold.ttf'
 python3 tools/test_splash.py
+python3 tools/test_splash_text.py
 python3 tools/test_settings_cat.py
+python3 tools/test_rx_alignment.py
 python3 tools/build_radio.py
 ```
 
-The callsign is rendered from Arial Narrow Bold at high resolution, cropped,
-then scaled to 250×64 with Lanczos resampling and thresholded at 128. The
-font is needed only when regenerating the bitmap; it is not bundled or
-linked into firmware. Image input uses Lanczos aspect-fit resizing and a fixed luminance
-threshold of 90, without dithering. Commit the generated header and preview;
-Pillow is not required for firmware builds or regression tests.
+The font is needed only for regeneration; its file is not bundled or linked
+into firmware. Builds and regression tests use the generated header directly.
 
 ## EEPROM compatibility
 
-The existing packed 44-byte `MENU_AttrDef` remains unchanged. Only its
-previously unused `uint16_t null1` at menu offset 18 (EEPROM 1042..1043)
-is assigned: little-endian `0x5300` means OFF; `0x5301` means ON. All other
-values, including zero and erased `0xffff`, mean ON. The load path does not
-rewrite old settings merely to configure this option. Existing save logic
-persists the field with the menu record; other fields, memory records,
-calibration, and the legacy validity marker retain their offsets. Older
-firmware in these branches leaves this reserved field untouched on normal
-save; an older firmware factory reset can clear it, which again means ON.
-A compile-time assertion pins its offset as well as the existing record ABI.
+The packed 44-byte menu record and every existing offset remain unchanged:
 
-## Startup and safety
+| Field | Menu offset | EEPROM address | Use |
+| --- | --- | --- | --- |
+| `null1` | 18 | 1042..1043 | Splash format and enabled state |
+| `null2` | 28 | 1052..1055 | Six base-37 text characters |
 
-Power hold, mute, EEPROM loading, key initialization, and the factory-reset
-key check precede splash selection. It begins immediately after OLED setup,
-then ADC, filters, PWM/keyer, DDS, UART, and RX initialization continue in
-normal order. No splash delay is added to `board_init` or the main loop.
-Only normal screen refresh is deferred. RF protection, key/power processing,
-CW scheduling, optical tuning, and CAT service continue in the main loop.
+The alphabet is space, A–Z, 0–9. Six base-37 digits fit in the reserved
+32-bit field (`37^6 = 2,565,726,409`). No six-byte string or new EEPROM
+record is allocated. The value uses least-significant digit first.
 
-The deadline is five seconds from completion of the bitmap draw/display-on,
-using the independent Cortex-M3 DWT cycle counter at the supported 72 MHz.
-It does not depend on TIM2 starting and never resets the shared counter.
-Unsigned subtraction handles rollover. Expiry is checked each main-loop
-iteration, so normal task latency can extend visibility slightly. If hardware
-initialization itself exceeds five seconds, expiry occurs on the first loop.
-OFF performs no bitmap transfer, clock setup, or extra wait.
+Legacy `null1` values `0x5300`/`0x5301` retain OFF/ON and use default text.
+All other unconfigured legacy values default ON with `4G1ZYS`. Text editing
+writes `0x5400` (configured OFF) or `0x5401` (configured ON) alongside the
+encoded text. An invalid encoded value falls back to the default text.
+Toggling ON/OFF preserves configured text. Factory reset enables the splash
+and restores the default text. Boot loading never writes a migration record.
+Existing shutdown-save logic persists both fields in the menu record.
+Calibration, memories, volume, CW callsign, and marker offsets are unchanged.
 
-The power key must first be released for eight scans (40 ms) after reset
-before it can generate a power-button event; the initial power-on hold is
-ignored. This prevents an unintended early splash dismissal and shutdown.
+Downgrading to older firmware preserves the record layout but older splash
+code does not understand the configured-text signature; it may show the
+fixed default and enable the splash. Changing its splash setting or resetting
+there can discard the new text configuration. This does not affect other
+radio settings.
 
-A front-panel key event, CAT parser invocation, or TX transition dismisses
-it early, restoring the normal screen scaffolding and requesting a complete
-refresh. This prioritizes operating controls and shutdown over the splash.
-RF initialization and interlock policy are unchanged.
+## Startup and power behavior
+
+The splash begins after OLED setup, settings load, key initialization and
+the factory-reset key check. ADC, filters, PWM/keyer, DDS, UART and RX setup
+continue normally. Only normal screen refresh is deferred. RF protection,
+keys, power, CW scheduling, tuning and CAT remain serviced.
+
+The timer expires five seconds after the draw/display-on completes, using
+the independent 72 MHz DWT counter without resetting it. Unsigned subtraction
+handles rollover. Main-loop latency can extend visibility slightly; lengthy
+hardware initialization can consume some or all of the interval. OFF skips
+all splash drawing, clock setup and waits.
+
+**Original power-button behavior is retained**, including power-on hold and
+shutdown handling. The experimental release-before-shutdown arming change
+has been removed at the user's request pending external-power testing. A
+front-panel key event, CAT command or TX transition can dismiss the splash
+early. A power-button event under ST-Link power was observed at about one
+second; this is not treated as evidence of external-power startup behavior.
 
 ## Validation
 
-`tools/test_splash.py` executes the production renderer/deadline with a mock
-clock and OLED, checking every output pixel, window bounds, OFF fast path,
-all reserved values, five-second expiry, rollover, and cancellation. It also
-checks startup ordering and service integration on either branch.
-`tools/test_settings_cat.py` uses production state/persistence code with a
-mock EEPROM to check ON/OFF save/reload, read-only legacy loading, factory
-reset, preserved calibration, save retries, shutdown, and CAT/RF interlocks.
-`tools/test_startup_power.py` checks held-at-reset rejection, release
-debouncing, re-press behavior, and reset. All three run in CI. Hardware power-cycle persistence, OLED appearance/orientation,
-measured startup timing, RF/audio, CAT wiring and shutdown still require
-physical validation; a host test or linked build does not establish those.
+Host tests execute production rendering/deadline logic, checking margins,
+centering for one/two/six characters, custom text, blank text, exact pixel
+streams, five-second expiry, rollover, OFF and cancellation. Compact-text
+tests cover all characters in every position, random round trips, invalid
+records, legacy defaults and editor wrap/space. Settings/CAT tests cover
+save/reload, configured ON/OFF text retention, factory reset, calibration
+preservation, save failures, shutdown and RF interlocks. Menu tests exercise
+the six positions, ON/OFF retention, TS-space and existing alignment pages.
+
+Physical appearance, external-power startup/shutdown and persistence still
+require observation on the radio. Host tests and linked builds do not prove
+those behaviors.

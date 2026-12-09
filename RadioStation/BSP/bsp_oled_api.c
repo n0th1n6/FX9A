@@ -1658,7 +1658,7 @@ void oled_arrows_set_1608(uint8_t position)
 
 void oled_menu_arrows_set(uint8_t position)
 {
-  if (position == SPLASH_MENU) { arrows_pos = position; return; }
+  if (position >= SPLASH_MENU) { arrows_pos = position; return; }
   if (position >= METER_CAL_FIRST) {
     arrows_pos = position;
     return;
@@ -1729,6 +1729,19 @@ void oled_menu_set(uint8_t position)
     number[8] = '0' + value % 10u;
     Show_String0705(5, 36, number);
     Show_String0705(5, 52, "VFO / TS:STEP");
+    menu_pos = position;
+    return;
+  }
+  if (position >= SPLASH_TEXT_FIRST && position <= SPLASH_TEXT_LAST)
+  {
+    char text[7];
+    fx9a_splash_text_decode(MENU.null1, MENU.null2, text);
+    if (menu_pos < SPLASH_TEXT_FIRST || menu_pos > SPLASH_TEXT_LAST) oled_set_screen(0);
+    Show_String0705(5, 4, "SPLASH TEXT");
+    Show_String0705(5, 24, (uint8_t *)text);
+    Show_String0705(5, 40, "      ");
+    Show_String0705(5+2*(position-SPLASH_TEXT_FIRST), 40, "^");
+    Show_String0705(5, 52, "CH:CHAR VFO:EDIT TS:SPACE");
     menu_pos = position;
     return;
   }

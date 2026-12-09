@@ -6,11 +6,11 @@ root = Path(__file__).resolve().parents[1]
 bsp = root/'RadioStation/BSP'
 with tempfile.TemporaryDirectory(prefix='fx9a-splash-') as d:
     t = Path(d)
-    for name in ('splash_screen.c', 'splash_screen.h', 'splash_bitmap.h'):
+    for name in ('splash_screen.c', 'splash_screen.h', 'splash_render.h', 'splash_font.h', 'splash_text.h'):
         (t/name).write_bytes((bsp/name).read_bytes())
     (t/'bsp_board.h').write_text('''#include <stdint.h>
 #include <stdbool.h>
-typedef struct { uint16_t null1; } Menu;
+typedef struct { uint16_t null1; uint32_t null2; } Menu;
 extern Menu MENU;
 extern struct Refresh { unsigned item; } DRMgr;
 #define ALLItem 1u
@@ -29,7 +29,7 @@ void oled_init_disp(void);
 #include <stdio.h>
 #include "bsp_board.h"
 #include "splash_screen.h"
-#include "splash_bitmap.h"
+#include "splash_render.h"
 Menu MENU;
 struct Refresh DRMgr;
 uint32_t splash_test_cycles;
@@ -37,10 +37,21 @@ static unsigned bytes, clears, scaffolds, on;
 void Set_Column_Address(unsigned char a, unsigned char b) { assert(a==0x1c && b==0x5b); }
 void Set_Row_Address(unsigned char a, unsigned char b) { assert(a==0 && b==63); }
 void Set_Write_RAM(void) {}
+static const char *expected_text="4G1ZYS";
+static unsigned expected_length=6, lit_pixels;
+static bool expected_pixel(unsigned x, unsigned y) {
+ unsigned left=(256-(expected_length*36-4))/2;
+ if(y<8 || y>=56 || x<left || x>=left+expected_length*36-4) return false;
+ unsigned index=(x-left)/36, column=(x-left)%36;
+ if(column>=32) return false;
+ unsigned glyph=fx9a_splash_char_index(expected_text[index]);
+ return (splash_font[glyph][(y-8)*4+column/8] & (128>>(column%8)))!=0;
+}
 void spi_write_data(uint8_t value) {
- unsigned bit=(bytes%4)*2, source=splash_bitmap[bytes/4];
- unsigned expected=((source & (0x80>>bit)) ? 0xf0:0) | ((source & (0x40>>bit)) ? 0xf:0);
+ unsigned x=(bytes%128)*2, y=bytes/128;
+ unsigned expected=(expected_pixel(x,y)?0xf0:0) | (expected_pixel(x+1,y)?0xf:0);
  assert(value==expected); ++bytes;
+ lit_pixels+=(value>>4)!=0; lit_pixels+=(value&15)!=0;
 }
 void oled_display_on(void) { ++on; }
 void oled_set_screen(uint8_t v) { assert(!v); ++clears; }
@@ -49,7 +60,7 @@ int main(void) {
  MENU.null1=SPLASH_OFF; Splash_Begin(); Splash_Poll();
  assert(!Splash_Active() && !bytes && !clears && !on);
  for (unsigned setting=0; setting<65536; ++setting) {
-   MENU.null1=setting; assert(Splash_Enabled()==(setting!=SPLASH_OFF));
+   MENU.null1=setting; assert(Splash_Enabled()==(setting!=SPLASH_OFF && setting!=SPLASH_TEXT_OFF));
  }
  MENU.null1=SPLASH_ON; splash_test_cycles=0xfffffff0u;
  Splash_Begin(); assert(Splash_Active() && bytes==8192 && on==1);
@@ -59,6 +70,16 @@ int main(void) {
  assert(!Splash_Active() && clears==1 && scaffolds==1 && DRMgr.item==ALLItem);
  Splash_Cancel(); assert(clears==1);
  bytes=0; Splash_Begin(); Splash_Cancel(); assert(!Splash_Active() && clears==2);
+ const char samples[][7]={"A     ","AB    ","ABC123","9Z9Z9Z"};
+ for (unsigned i=0;i<4;++i) {
+   MENU.null1=SPLASH_TEXT_ON; MENU.null2=fx9a_splash_text_encode(samples[i]);
+   expected_text=samples[i]; expected_length=i==0?1:i==1?2:6;
+   bytes=lit_pixels=0; Splash_Begin(); assert(bytes==8192 && lit_pixels>0);
+   Splash_Cancel();
+ }
+ MENU.null2=0; bytes=lit_pixels=0;
+ expected_text="      "; expected_length=6;
+ Splash_Begin(); assert(bytes==8192 && lit_pixels==0); Splash_Cancel();
  puts("PASS: splash OFF fast path, defaults, exact pixel stream, five-second deadline, rollover, cancellation");
 }
 ''')

@@ -1,7 +1,7 @@
 #include "bsp_board.h"
 #include "bsp_oled_api.h"
 #include "splash_screen.h"
-#include "splash_bitmap.h"
+#include "splash_render.h"
 
 /* DWT is independent of TIM2, which starts after board_init. Preserve its
  * counter and other users' configuration. 72 MHz is common to both ports. */
@@ -21,7 +21,7 @@ static uint32_t cycles(void) { return splash_test_cycles; }
 static bool active;
 static uint32_t started;
 
-bool Splash_Enabled(void) { return MENU.null1 != SPLASH_OFF; }
+bool Splash_Enabled(void) { return fx9a_splash_enabled(MENU.null1); }
 bool Splash_Active(void) { return active; }
 
 void Splash_Begin(void)
@@ -32,14 +32,14 @@ void Splash_Begin(void)
     Set_Column_Address(Shift, Shift + 63u);
     Set_Row_Address(0, 63);
     Set_Write_RAM();
-    /* SSD1322 consumes two 4-bit pixels per byte, high nibble first.
-     * Expand directly from flash; no framebuffer or EEPROM image. */
-    for (unsigned i = 0; i < sizeof splash_bitmap; ++i) {
-        uint8_t bits = splash_bitmap[i];
-        for (unsigned pair = 0; pair < 4; ++pair) {
-            spi_write_data(((bits & 0x80u) ? 0xf0u : 0u) |
-                           ((bits & 0x40u) ? 0x0fu : 0u));
-            bits <<= 2;
+    char text[7];
+    fx9a_splash_text_decode(MENU.null1, MENU.null2, text);
+    unsigned length=fx9a_splash_text_length(text);
+    /* Render directly from flash glyphs; only seven text bytes on stack. */
+    for (unsigned y=0; y<64; ++y) {
+        for (unsigned x=0; x<256; x+=2) {
+            spi_write_data((fx9a_splash_pixel(text,length,x,y) ? 0xf0u : 0u) |
+                           (fx9a_splash_pixel(text,length,x+1,y) ? 0x0fu : 0u));
         }
     }
     oled_display_on();

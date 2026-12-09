@@ -649,7 +649,8 @@ void board_refresh_manager()
       if (DRMgr.item & MENUSETItem )
       {
         DRMgr.item &= ~MENUSETItem;
-        if (FREQ.item & TSItem)
+        if ((FREQ.item & TSItem) && (MENU.numOfmenu < SPLASH_TEXT_FIRST ||
+            MENU.numOfmenu > SPLASH_TEXT_LAST))
         {
           MENU_Ts(MENU.numOfmenu);
         }

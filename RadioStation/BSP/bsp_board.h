@@ -23,7 +23,9 @@
 #define RX_ALIGNMENT_LIMIT 1000
 #define RX_ALIGNMENT_MAGIC 0x31584252u
 #define SPLASH_MENU 33
-#define SIZE_OF_MENU 34         //BG6RDF 这个歌值是菜单数量+呼号字符数数量
+#define SPLASH_TEXT_FIRST 34
+#define SPLASH_TEXT_LAST 39
+#define SIZE_OF_MENU 40         //BG6RDF 这个歌值是菜单数量+呼号字符数数量
 
 #define UPPER_OF_RIT 9990       //取值范围参照Kenwood控制指令     BG6RDF
 #define LOWER_OF_RIT -9990
@@ -169,13 +171,13 @@ typedef struct{
   uint8_t dutyOfbuzzer; // 0-29         侧音音量
   uint16_t freqOfbuzzer; // 500-1000Hz
   
-  uint16_t null1; /* Splash setting: 0x5300 OFF, 0x5301 ON; others ON. */
+  uint16_t null1; /* Legacy 0x53xx or configured-text 0x54xx splash state. */
   uint32_t rbfo;
 //  uint32_t tbfo;
 //  uint32_t usbbfo;
 //  uint32_t lsbbfo;
   uint32_t ref;
-  uint32_t null2;
+  uint32_t null2; /* Six base-37 splash characters; signature in null1. */
   uint8_t  callSign[MAX_CALLSIGN_LENGTH];
   int16_t cwnloOffset;   //CW窄带模式下本振偏移量，范围±9999Hz        BG6RDF
 }MENU_AttrDef;

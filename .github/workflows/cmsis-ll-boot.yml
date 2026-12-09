@@ -59,7 +59,7 @@ jobs:
           python3 tools/test_rx_alignment.py
           python3 tools/test_settings_cat.py
           python3 tools/test_splash.py
-          python3 tools/test_startup_power.py
+          python3 tools/test_splash_text.py
           python3 tools/test_transport.py
           python3 tools/test_radio_integration.py
           python3 tools/test_vfo_interrupts.py

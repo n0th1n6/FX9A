@@ -49,6 +49,13 @@ static void RX_AlignmentAdjust(uint8_t pos, int16_t step)
 
 void MENU_SetUp(uint8_t pos)
 {
+  if (pos >= SPLASH_TEXT_FIRST && pos <= SPLASH_TEXT_LAST) {
+    bool enabled = Splash_Enabled();
+    MENU.null2 = fx9a_splash_text_edit(MENU.null1, MENU.null2, pos-SPLASH_TEXT_FIRST, 1);
+    MENU.null1 = enabled ? SPLASH_TEXT_ON : SPLASH_TEXT_OFF;
+    return;
+  }
+
   switch(pos)
   {
   case 0:
@@ -147,7 +154,7 @@ void MENU_SetUp(uint8_t pos)
       MENU.cwnloOffset=MAX_CWN_LO_OFFSET;
     break;
   case SPLASH_MENU:
-    MENU.null1 = SPLASH_ON;
+    MENU.null1 = fx9a_splash_text_configured(MENU.null1, MENU.null2) ? SPLASH_TEXT_ON : SPLASH_ON;
     break;
   case CONT_TUNE_MENU:
     MENU.null = CONT_TUNE_ON;
@@ -181,6 +188,13 @@ void MENU_SetUp(uint8_t pos)
 
 void MENU_SetDown(uint8_t pos)
 {
+  if (pos >= SPLASH_TEXT_FIRST && pos <= SPLASH_TEXT_LAST) {
+    bool enabled = Splash_Enabled();
+    MENU.null2 = fx9a_splash_text_edit(MENU.null1, MENU.null2, pos-SPLASH_TEXT_FIRST, -1);
+    MENU.null1 = enabled ? SPLASH_TEXT_ON : SPLASH_TEXT_OFF;
+    return;
+  }
+
   switch(pos)
   {
   case 0:
@@ -285,7 +299,7 @@ void MENU_SetDown(uint8_t pos)
       MENU.cwnloOffset=-MAX_CWN_LO_OFFSET;
     break;
   case SPLASH_MENU:
-    MENU.null1 = SPLASH_OFF;
+    MENU.null1 = fx9a_splash_text_configured(MENU.null1, MENU.null2) ? SPLASH_TEXT_OFF : SPLASH_OFF;
     break;
   case CONT_TUNE_MENU:
     MENU.null = CONT_TUNE_OFF;
@@ -319,6 +333,14 @@ void MENU_SetDown(uint8_t pos)
 
 void MENU_Ts(uint8_t pos)
 {
+  if (pos >= SPLASH_TEXT_FIRST && pos <= SPLASH_TEXT_LAST) {
+    bool enabled = Splash_Enabled();
+    MENU.null2 = fx9a_splash_text_edit(MENU.null1, MENU.null2, pos-SPLASH_TEXT_FIRST, 0);
+    MENU.null1 = enabled ? SPLASH_TEXT_ON : SPLASH_TEXT_OFF;
+    FREQ.item &= ~TSItem;
+    return;
+  }
+
   switch(pos)
   {
   case 0:
@@ -699,6 +721,13 @@ void key_task()
       }
       else if( key.state == keyShot )
       {
+        if ((AIMgr.item & MENUSETItem) && MENU.numOfmenu >= SPLASH_TEXT_FIRST &&
+            MENU.numOfmenu <= SPLASH_TEXT_LAST) {
+          MENU_Ts(MENU.numOfmenu);
+          DRMgr.item |= MENUSETItem;
+          break;
+        }
+
         if (FREQ.item & TSItem)
         {
           FREQ.item &= ~TSItem;

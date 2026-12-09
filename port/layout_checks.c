@@ -17,6 +17,7 @@ _Static_assert(offsetof(MEM_AttrDef, baud) == 4,
 _Static_assert(offsetof(MEM_AttrDef, mode) == 5,
                "unexpected memory mode offset");
 
+_Static_assert(offsetof(MENU_AttrDef, null2) == 28, "splash text reserved field offset");
 _Static_assert(offsetof(MENU_AttrDef, null1) == 18, "splash reserved field offset");
 _Static_assert(sizeof(MENU_AttrDef) == 44, "unexpected menu EEPROM size");
 _Static_assert(offsetof(MENU_AttrDef, rxUsbOffset) == 5, "unexpected RX USB offset");

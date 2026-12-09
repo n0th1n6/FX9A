@@ -81,6 +81,14 @@ int main(void) {
     }
     MENU.null1=SPLASH_OFF; assert(RadioState_Save()); LOAD(); assert(MENU.null1==SPLASH_OFF);
     MENU.null1=SPLASH_ON; assert(RadioState_Save()); LOAD(); assert(MENU.null1==SPLASH_ON);
+    const char splash_custom[7]="AB9XYZ";
+    MENU.null2=fx9a_splash_text_encode(splash_custom); MENU.null1=SPLASH_TEXT_ON;
+    assert(RadioState_Save()); LOAD();
+    char splash_loaded[7]; fx9a_splash_text_decode(MENU.null1,MENU.null2,splash_loaded);
+    assert(!strcmp(splash_loaded,splash_custom));
+    MENU.null1=SPLASH_TEXT_OFF; assert(RadioState_Save()); LOAD();
+    assert(!fx9a_splash_enabled(MENU.null1));
+    fx9a_splash_text_decode(MENU.null1,MENU.null2,splash_loaded); assert(!strcmp(splash_loaded,splash_custom));
     VOL.val = 37; assert(RadioState_Save()); assert(Settings_Load() == SETTINGS_LEGACY);
     VOL.val = 0; LOAD(); assert(VOL.val == 37);
     before = writes; operations = 0;
@@ -127,7 +135,7 @@ int main(void) {
     VOL.val = 51; corrupt_write = true;
     assert(RadioState_Save()); corrupt_write = false;
     memcpy(ee, baseline, sizeof ee); LOAD();
-    RESET(); assert(MENU.null1==SPLASH_ON); assert(Settings_Load() == SETTINGS_LEGACY && VOL.val == 2);
+    RESET(); assert(MENU.null1==SPLASH_ON); fx9a_splash_text_decode(MENU.null1,MENU.null2,splash_loaded); assert(!strcmp(splash_loaded,"4G1ZYS")); assert(Settings_Load() == SETTINGS_LEGACY && VOL.val == 2);
     memcpy(ee, baseline, sizeof ee); LOAD();
     display_off = power_removed = save_error = false;
     /* Calibration region stays byte-for-byte intact. */

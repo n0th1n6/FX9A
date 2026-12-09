@@ -22,7 +22,7 @@ def extract(source, name):
     return source[match.start():end]
 
 constants = '\n'.join(re.search(r'^#define ' + name + r'\s+\S+', header, re.M).group()
-    for name in ('RX_USB_MENU', 'RX_LSB_MENU', 'CONT_TUNE_MENU', 'CONT_TUNE_OFF', 'CONT_TUNE_ON', 'METER_CAL_FIRST', 'METER_CAL_LAST', 'RX_ALIGNMENT_LIMIT', 'RX_ALIGNMENT_MAGIC'))
+    for name in ('SPLASH_TEXT_FIRST', 'SPLASH_TEXT_LAST', 'RX_USB_MENU', 'RX_LSB_MENU', 'CONT_TUNE_MENU', 'CONT_TUNE_OFF', 'CONT_TUNE_ON', 'METER_CAL_FIRST', 'METER_CAL_LAST', 'RX_ALIGNMENT_LIMIT', 'RX_ALIGNMENT_MAGIC'))
 functions = '\n'.join(extract(board, name) for name in (
     'RX_AlignmentInit', 'RX_AlignmentOffset', 'RX_AlignmentAdjust',
     'MENU_SetUp', 'MENU_SetDown', 'MENU_Ts', 'Get_DDSLO', 'Get_DDSBFO'))
@@ -45,7 +45,7 @@ program = r'''
 ''' + constants + '\n' + '\n'.join(typedef(n) for n in (
     'FREQ_ItemDef', 'FREQ_AttrDef', 'RADIO_ModeDef', 'RADIO_AttrDef')) + '\n#pragma pack(push, 1)\n' + typedef('MENU_AttrDef') + '\n#pragma pack(pop)\n' + r'''
 MENU_AttrDef MENU;
-bool Splash_Enabled(void) { return MENU.null1 != SPLASH_OFF; }
+bool Splash_Enabled(void) { return fx9a_splash_enabled(MENU.null1); }
 static bool ContinuousTuning_Enabled(void) { return MENU.null != CONT_TUNE_OFF; }
 static void MeterCal_Adjust(uint8_t p, int16_t s) { (void)p; (void)s; }
 static uint16_t MeterCal_Value(uint8_t index) { (void)index; return 0; }
@@ -95,6 +95,15 @@ int main(void) {
     MENU_SetUp(SPLASH_MENU); assert(MENU.null1==SPLASH_ON);
     oled_menu_set(SPLASH_MENU); oled_menu_arrows_set(SPLASH_MENU);
     assert(menu_pos==SPLASH_MENU && arrows_pos==SPLASH_MENU);
+    MENU_SetUp(SPLASH_TEXT_FIRST); assert(MENU.null1==SPLASH_TEXT_ON);
+    char splash_text[7]; fx9a_splash_text_decode(MENU.null1,MENU.null2,splash_text);
+    assert(!strcmp(splash_text,"5G1ZYS"));
+    MENU_SetDown(SPLASH_TEXT_FIRST); fx9a_splash_text_decode(MENU.null1,MENU.null2,splash_text);
+    assert(!strcmp(splash_text,"4G1ZYS"));
+    MENU_SetDown(SPLASH_MENU); assert(MENU.null1==SPLASH_TEXT_OFF);
+    MENU_SetUp(SPLASH_MENU); assert(MENU.null1==SPLASH_TEXT_ON);
+    MENU_Ts(SPLASH_TEXT_LAST); fx9a_splash_text_decode(MENU.null1,MENU.null2,splash_text);
+    assert(!strcmp(splash_text,"4G1ZY "));
     _Static_assert(sizeof(MENU) == 44, "EEPROM record changed");
     _Static_assert(offsetof(MENU_AttrDef, rxUsbOffset) == 5, "USB field moved");
     _Static_assert(offsetof(MENU_AttrDef, rxLsbOffset) == 7, "LSB field moved");
