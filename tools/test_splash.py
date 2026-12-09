@@ -72,7 +72,7 @@ assert board.index('Splash_Begin();') < board.index('  adc_init();')
 assert board.index('  power_on();') < board.index('Splash_Begin();')
 assert board.index('ResetToDefault();' if 'ResetToDefault();' in board else 'RadioState_ResetDefaults();') < board.index('Splash_Begin();')
 task = board[board.index('void board_task()'):]
-for service in ('Splash_Poll();', 'RF_SwrService();', 'key_task();', 'RadioCAT_Task();', 'board_refresh_manager();'):
+for service in ('Splash_Poll();', 'RF_SwrService();', 'RadioControls_Task();' if app == bsp else 'key_task();', 'RadioCAT_Task();', 'RadioUI_Refresh();' if app == bsp else 'board_refresh_manager();'):
     assert service in task
 assert 'if (Splash_Active()) return;' in (app/'radio_ui.c').read_text(encoding='latin1')
 for filename, token in ((app/'radio_controls.c', 'Splash_Cancel();'),

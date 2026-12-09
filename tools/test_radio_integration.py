@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-native = (root / "cmsis_ll").is_dir()
+native = (root / "cmsis_ll/CMakeLists.txt").is_file()
 app = root / ("cmsis_ll/app" if native else "RadioStation/BSP")
 headers = root / ("cmsis_ll/board" if native else "RadioStation/BSP")
 

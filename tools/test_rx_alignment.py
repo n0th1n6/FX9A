@@ -8,6 +8,8 @@ import sys
 import tempfile
 sys.dont_write_bytecode = True
 from test_frequency import bsp, board, header, typedef
+root = Path(__file__).resolve().parents[1]
+board = "\n".join((root/"cmsis_ll/app"/name).read_text(encoding="latin1") for name in ("radio_state.c", "radio_controls.c", "radio_synth.c"))
 
 
 def extract(source, name):
@@ -33,6 +35,8 @@ program = r'''
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include "splash_screen.h"
+#define SPLASH_MENU 33
 #define MAX_CALLSIGN_LENGTH 10
 #define MAX_CWN_LO_OFFSET 9999
 #define MORSE_CODE_COUNT 50
@@ -41,12 +45,15 @@ program = r'''
 ''' + constants + '\n' + '\n'.join(typedef(n) for n in (
     'FREQ_ItemDef', 'FREQ_AttrDef', 'RADIO_ModeDef', 'RADIO_AttrDef')) + '\n#pragma pack(push, 1)\n' + typedef('MENU_AttrDef') + '\n#pragma pack(pop)\n' + r'''
 MENU_AttrDef MENU;
+bool Splash_Enabled(void) { return MENU.null1 != SPLASH_OFF; }
 static bool ContinuousTuning_Enabled(void) { return MENU.null != CONT_TUNE_OFF; }
+static void MeterCal_Adjust(uint8_t p, int16_t s) { (void)p; (void)s; }
 static uint16_t MeterCal_Value(uint8_t index) { (void)index; return 0; }
 FREQ_AttrDef FREQ;
 RADIO_AttrDef RADIO;
 static struct { unsigned func; } FIL;
 static bool tx;
+static bool Tune_IsActive(void) { return false; }
 static bool RF_IsRx(void) { return !tx; }
 static bool RF_IsTx(void) { return tx; }
 static void oled_ts(const char *text) { (void)text; }
@@ -84,6 +91,10 @@ static void QuietModeOn(void) {}
 static void QuietModeOff(void) {}
 ''' + functions + r'''
 int main(void) {
+    MENU_SetDown(SPLASH_MENU); assert(MENU.null1==SPLASH_OFF);
+    MENU_SetUp(SPLASH_MENU); assert(MENU.null1==SPLASH_ON);
+    oled_menu_set(SPLASH_MENU); oled_menu_arrows_set(SPLASH_MENU);
+    assert(menu_pos==SPLASH_MENU && arrows_pos==SPLASH_MENU);
     _Static_assert(sizeof(MENU) == 44, "EEPROM record changed");
     _Static_assert(offsetof(MENU_AttrDef, rxUsbOffset) == 5, "USB field moved");
     _Static_assert(offsetof(MENU_AttrDef, rxLsbOffset) == 7, "LSB field moved");
@@ -98,7 +109,8 @@ int main(void) {
         assert(!MENU.rxUsbOffset && !MENU.rxLsbOffset);
         assert(MENU.rxAlignmentMagic == RX_ALIGNMENT_MAGIC);
         assert(!memcmp(&MENU, &old, 5));
-        assert(!memcmp((uint8_t *)&MENU + 13, (uint8_t *)&old + 13, sizeof(MENU)-13));
+        assert(MENU.null == CONT_TUNE_ON);
+        assert(!memcmp((uint8_t *)&MENU + 14, (uint8_t *)&old + 14, sizeof(MENU)-14));
     }
     MENU.rxUsbOffset = 120; MENU.rxLsbOffset = -230;
     RX_AlignmentInit();
@@ -175,5 +187,5 @@ with tempfile.TemporaryDirectory(prefix='fx9a-rx-alignment-') as directory:
     binary = Path(directory) / 'test'
     source.write_text(program)
     subprocess.run([os.environ.get('CC', 'cc'), '-std=c11', '-Wall', '-Wextra', '-Werror',
-                    '-fshort-enums', '-fsanitize=undefined,address', str(source), '-o', str(binary)], check=True)
+                    '-fshort-enums', '-fsanitize=undefined,address', '-I', str(bsp), str(source), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

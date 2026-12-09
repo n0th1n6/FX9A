@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-native = (root / 'cmsis_ll').exists()
+native = (root / 'cmsis_ll/CMakeLists.txt').is_file()
 app = root / ('cmsis_ll/app' if native else 'RadioStation/BSP')
 headers = root / ('cmsis_ll/board' if native else 'RadioStation/BSP')
 key = (app / 'bsp_key.c').read_text(encoding='latin1')
